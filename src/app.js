@@ -619,8 +619,17 @@ function renderSettings() {
         <div class="st-row"><div class="grow">展開／收合動態島</div><b>Alt + Shift + I</b></div>
         <div class="st-row"><div class="grow">收合動態島／關閉設定</div><b>Esc</b></div>
       </div>
-      <div class="st-h">版本</div>
-      <div class="st-grp"><div class="st-row"><div class="grow">Focus Island</div><span class="is-dim">v0.2.1 (Tauri v2)</span></div></div>`;
+      <div class="st-h">版本與自動更新</div>
+      <div class="st-grp">
+        <div class="st-col">
+          <div style="display:flex;align-items:center;gap:10px">
+            <div class="grow">Focus Island <span class="is-dim">v0.3.0</span></div>
+            <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
+            ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
+          </div>
+          ${UPD.msg ? `<div class="${UPD.err ? 'st-err' : 'st-ok'}">${esc(UPD.msg)}</div>` : '<div class="st-sub">啟動時會自動在背景檢查 GitHub Releases 新版本。</div>'}
+        </div>
+      </div>`;
   }
   $('isSetMain').innerHTML = html;
 }
@@ -848,8 +857,47 @@ $('isSet').addEventListener('click', async e => {
     if (st) Object.assign(G, st);
     G.calendars = []; G.events = []; G.taskLists = []; G.tasks = []; G.err = '';
     renderSettings();
+    return;
   }
+  if (e.target.id === 'updCheckBtn') { checkUpdate(true); return; }
+  if (e.target.id === 'updInstallBtn') { doInstallUpdate(); return; }
 });
+
+/* ---------- 自動更新 ---------- */
+const UPD = { busy: false, installing: false, avail: null, msg: '', err: false };
+async function checkUpdate(manual = false) {
+  if (UPD.busy) return;
+  UPD.busy = true; UPD.err = false;
+  if (manual) UPD.msg = '正在檢查更新…';
+  if (isSetting && setSec === 'about') renderSettings();
+  try {
+    const info = await invoke('check_update');
+    if (info && info.version) {
+      UPD.avail = info;
+      UPD.msg = `發現新版本 v${info.version}，點右側按鈕即可自動下載並重啟更新`;
+      flash(`有新版本 v${info.version}（到設定 → 關於更新）`, 6000);
+    } else {
+      UPD.avail = null;
+      if (manual) UPD.msg = '目前已是最新版本';
+    }
+  } catch (e) {
+    if (manual) { UPD.err = true; UPD.msg = '檢查更新失敗：' + e; }
+  }
+  UPD.busy = false;
+  if (isSetting && setSec === 'about') renderSettings();
+}
+
+async function doInstallUpdate() {
+  if (UPD.installing) return;
+  UPD.installing = true; UPD.err = false; UPD.msg = '正在下載並安裝更新，完成後將自動重啟…';
+  if (isSetting && setSec === 'about') renderSettings();
+  try {
+    await invoke('install_update');
+  } catch (e) {
+    UPD.installing = false; UPD.err = true; UPD.msg = '更新失敗：' + e;
+    if (isSetting && setSec === 'about') renderSettings();
+  }
+}
 
 $('isSet').addEventListener('change', async e => {
   const calId = e.target.dataset.cal;
@@ -905,6 +953,7 @@ applyLook();
 render();
 setTimeout(() => fitBounds(true), 120);
 refreshGoogleStatus();
+setTimeout(() => checkUpdate(false), 8000);
 
 setInterval(() => {
   if (P.running && pLeft() <= 0) pFinish(true);
@@ -915,3 +964,4 @@ setInterval(() => {
 setInterval(tickHover, 140);
 setInterval(tickFullscreen, 1500);
 setInterval(() => { if (G.connected) syncGoogle(false); }, 3 * 60e3);
+setInterval(() => checkUpdate(false), 6 * 60 * 60e3);

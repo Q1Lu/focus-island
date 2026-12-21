@@ -20,6 +20,8 @@
     "notification:default",
     "global-shortcut:default",
     "opener:default",
-    "autostart:default"
+    "autostart:default",
+    "updater:default",
+    "process:default"
   ]
 }

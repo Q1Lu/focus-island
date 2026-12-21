@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Focus Island",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "com.q1lu.focus-island",
   "build": {
     "frontendDist": "../src"
@@ -30,12 +30,24 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "createUpdaterArtifacts": true,
+    "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/icon.ico",
       "icons/icon.png"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQyMEQ2RUU0OTc2REQzNzYKUldSMjAyMlg1RzROMHZFUkxERDJDU2VxODNPRHQ4eHRBbTQ0d2g3T243OHRDQWRFbTltWVFNTGEK",
+      "endpoints": [
+        "https://github.com/Q1Lu/focus-island/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }
