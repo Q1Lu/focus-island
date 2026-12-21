@@ -427,3 +427,21 @@ html, body {
 }
 .is-ev-btn:hover { background: rgba(255, 255, 255, .1); }
 
+/* Tasks 分頁 */
+.tk-bar { display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none; flex: none; padding-bottom: 2px; }
+.tk-chip {
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 999px;
+  background: transparent;
+  color: #a1a1aa;
+  font-size: 11px;
+  padding: 2px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.tk-chip:hover { color: #fff; border-color: rgba(255, 255, 255, .32); }
+.tk-chip.on { background: rgba(255, 255, 255, .16); color: #fff; border-color: rgba(255, 255, 255, .4); }
+.tk-list { flex: 1; max-height: 98px; }
+
+

@@ -234,6 +234,7 @@ pub fn run() {
             google::google_save_creds,
             google::google_login,
             google::google_logout,
+            google::google_list_calendars,
             google::google_get_events,
             google::google_get_tasks,
             google::google_add_task,

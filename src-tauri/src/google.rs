@@ -35,8 +35,17 @@ pub struct GoogleStatus {
 }
 
 #[derive(Debug, Serialize)]
+pub struct GCalendar {
+    pub id: String,
+    pub name: String,
+    pub primary: bool,
+    pub color: String,
+}
+
+#[derive(Debug, Serialize)]
 pub struct CalEvent {
     pub id: String,
+    pub cal_id: String,
     pub title: String,
     pub date: String,
     pub start: String,
@@ -46,6 +55,12 @@ pub struct CalEvent {
     pub all_day: bool,
     pub meet_url: String,
     pub location: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GTaskList {
+    pub id: String,
+    pub title: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -62,6 +77,7 @@ pub struct GTask {
 #[derive(Debug, Serialize)]
 pub struct TasksPayload {
     pub default_list_id: String,
+    pub lists: Vec<GTaskList>,
     pub tasks: Vec<GTask>,
 }
 
@@ -400,7 +416,55 @@ fn extract_meet_url(item: &Value) -> String {
 }
 
 #[tauri::command]
-pub async fn google_get_events(app: AppHandle) -> Result<Vec<CalEvent>, String> {
+pub async fn google_list_calendars(app: AppHandle) -> Result<Vec<GCalendar>, String> {
+    let token = get_valid_token(&app).await?;
+    let client = reqwest::Client::new();
+    let resp = client
+        .get("https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader&maxResults=100")
+        .bearer_auth(&token)
+        .send()
+        .await
+        .map_err(|e| format!("讀取日曆清單失敗：{e}"))?;
+
+    let status = resp.status();
+    let body: Value = resp.json().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        let msg = body["error"]["message"].as_str().unwrap_or("未知錯誤");
+        return Err(format!("Google Calendar 錯誤：{msg}"));
+    }
+
+    let mut cals = Vec::new();
+    if let Some(items) = body["items"].as_array() {
+        for c in items {
+            if c["deleted"].as_bool() == Some(true) || c["hidden"].as_bool() == Some(true) {
+                continue;
+            }
+            let id = c["id"].as_str().unwrap_or("").to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let name = c["summaryOverride"]
+                .as_str()
+                .or_else(|| c["summary"].as_str())
+                .unwrap_or("日曆")
+                .to_string();
+            cals.push(GCalendar {
+                id,
+                name,
+                primary: c["primary"].as_bool() == Some(true),
+                color: c["backgroundColor"].as_str().unwrap_or("#a1a1aa").to_string(),
+            });
+        }
+    }
+    cals.sort_by(|a, b| b.primary.cmp(&a.primary).then(a.name.cmp(&b.name)));
+    Ok(cals)
+}
+
+#[tauri::command]
+pub async fn google_get_events(
+    app: AppHandle,
+    calendar_ids: Option<Vec<String>>,
+) -> Result<Vec<CalEvent>, String> {
     let token = get_valid_token(&app).await?;
     let now = Local::now();
     let today_start = Local
@@ -411,88 +475,121 @@ pub async fn google_get_events(app: AppHandle) -> Result<Vec<CalEvent>, String> 
         .checked_add_days(Days::new(2))
         .unwrap_or(today_start);
 
-    let url = Url::parse_with_params(
-        "https://www.googleapis.com/calendar/v3/calendars/primary/events",
-        &[
-            ("singleEvents", "true"),
-            ("orderBy", "startTime"),
-            ("maxResults", "50"),
-            ("timeMin", &today_start.to_rfc3339()),
-            ("timeMax", &range_end.to_rfc3339()),
-        ],
-    )
-    .map_err(|e| e.to_string())?;
+    let cals: Vec<String> = match calendar_ids {
+        Some(list) if !list.is_empty() => list,
+        _ => vec!["primary".to_string()],
+    };
 
     let client = reqwest::Client::new();
-    let resp = client
-        .get(url)
-        .bearer_auth(&token)
-        .send()
-        .await
-        .map_err(|e| format!("讀取日曆失敗：{e}"))?;
-
-    let status = resp.status();
-    let body: Value = resp.json().await.map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        let msg = body["error"]["message"].as_str().unwrap_or("未知錯誤");
-        return Err(format!("Google Calendar 錯誤：{msg}"));
-    }
-
     let mut out = Vec::new();
-    if let Some(items) = body["items"].as_array() {
-        for it in items {
-            if it["status"].as_str() == Some("cancelled") {
-                continue;
-            }
-            // Skip legacy life-planner hidden phone reminder events if present
-            if it["description"]
-                .as_str()
-                .unwrap_or("")
-                .contains("#生活手帳提醒")
-            {
-                continue;
-            }
-            let id = it["id"].as_str().unwrap_or("").to_string();
-            let title = it["summary"].as_str().unwrap_or("（無標題）").to_string();
-            let location = it["location"].as_str().unwrap_or("").to_string();
-            let meet_url = extract_meet_url(it);
+    let mut last_err = String::new();
 
-            if let Some(dt_str) = it["start"]["dateTime"].as_str() {
-                let s_dt = DateTime::parse_from_rfc3339(dt_str)
-                    .ok()
-                    .map(|d| d.with_timezone(&Local));
-                let e_dt = it["end"]["dateTime"]
+    for cal_id in cals.iter().take(15) {
+        let base = format!(
+            "https://www.googleapis.com/calendar/v3/calendars/{}/events",
+            urlencoding_segment(cal_id)
+        );
+        let url = Url::parse_with_params(
+            &base,
+            &[
+                ("singleEvents", "true"),
+                ("orderBy", "startTime"),
+                ("maxResults", "50"),
+                ("timeMin", &today_start.to_rfc3339()),
+                ("timeMax", &range_end.to_rfc3339()),
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        let resp = match client.get(url).bearer_auth(&token).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = format!("讀取日曆失敗：{e}");
+                continue;
+            }
+        };
+
+        let status = resp.status();
+        let body: Value = match resp.json().await {
+            Ok(v) => v,
+            Err(e) => {
+                last_err = e.to_string();
+                continue;
+            }
+        };
+        if !status.is_success() {
+            let msg = body["error"]["message"].as_str().unwrap_or("未知錯誤");
+            last_err = format!("Google Calendar 錯誤：{msg}");
+            continue;
+        }
+
+        if let Some(items) = body["items"].as_array() {
+            for it in items {
+                if it["status"].as_str() == Some("cancelled") {
+                    continue;
+                }
+                if it["description"]
                     .as_str()
-                    .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-                    .map(|d| d.with_timezone(&Local));
-                out.push(CalEvent {
-                    id,
-                    title,
-                    date: s_dt.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default(),
-                    start: s_dt.map(|d| d.format("%H:%M").to_string()).unwrap_or_default(),
-                    end: e_dt.map(|d| d.format("%H:%M").to_string()).unwrap_or_default(),
-                    start_ms: s_dt.map(|d| d.timestamp_millis()),
-                    end_ms: e_dt.map(|d| d.timestamp_millis()),
-                    all_day: false,
-                    meet_url,
-                    location,
-                });
-            } else if let Some(d_str) = it["start"]["date"].as_str() {
-                out.push(CalEvent {
-                    id,
-                    title,
-                    date: d_str.to_string(),
-                    start: String::new(),
-                    end: String::new(),
-                    start_ms: None,
-                    end_ms: None,
-                    all_day: true,
-                    meet_url,
-                    location,
-                });
+                    .unwrap_or("")
+                    .contains("#生活手帳提醒")
+                {
+                    continue;
+                }
+                let id = it["id"].as_str().unwrap_or("").to_string();
+                let title = it["summary"].as_str().unwrap_or("（無標題）").to_string();
+                let location = it["location"].as_str().unwrap_or("").to_string();
+                let meet_url = extract_meet_url(it);
+
+                if let Some(dt_str) = it["start"]["dateTime"].as_str() {
+                    let s_dt = DateTime::parse_from_rfc3339(dt_str)
+                        .ok()
+                        .map(|d| d.with_timezone(&Local));
+                    let e_dt = it["end"]["dateTime"]
+                        .as_str()
+                        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                        .map(|d| d.with_timezone(&Local));
+                    out.push(CalEvent {
+                        id,
+                        cal_id: cal_id.clone(),
+                        title,
+                        date: s_dt.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default(),
+                        start: s_dt.map(|d| d.format("%H:%M").to_string()).unwrap_or_default(),
+                        end: e_dt.map(|d| d.format("%H:%M").to_string()).unwrap_or_default(),
+                        start_ms: s_dt.map(|d| d.timestamp_millis()),
+                        end_ms: e_dt.map(|d| d.timestamp_millis()),
+                        all_day: false,
+                        meet_url,
+                        location,
+                    });
+                } else if let Some(d_str) = it["start"]["date"].as_str() {
+                    out.push(CalEvent {
+                        id,
+                        cal_id: cal_id.clone(),
+                        title,
+                        date: d_str.to_string(),
+                        start: String::new(),
+                        end: String::new(),
+                        start_ms: None,
+                        end_ms: None,
+                        all_day: true,
+                        meet_url,
+                        location,
+                    });
+                }
             }
         }
     }
+
+    if out.is_empty() && !last_err.is_empty() {
+        return Err(last_err);
+    }
+
+    out.sort_by(|a, b| {
+        a.date
+            .cmp(&b.date)
+            .then(b.all_day.cmp(&a.all_day))
+            .then(a.start_ms.unwrap_or(0).cmp(&b.start_ms.unwrap_or(0)))
+    });
     Ok(out)
 }
 
@@ -515,23 +612,26 @@ pub async fn google_get_tasks(app: AppHandle) -> Result<TasksPayload, String> {
         return Err(format!("Google Tasks 錯誤：{msg}"));
     }
 
-    let lists = lists_json["items"].as_array().cloned().unwrap_or_default();
-    let default_list_id = lists
-        .first()
-        .and_then(|l| l["id"].as_str())
-        .unwrap_or("@default")
-        .to_string();
-
-    let mut all_tasks = Vec::new();
-    for list in lists.iter().take(5) {
+    let raw_lists = lists_json["items"].as_array().cloned().unwrap_or_default();
+    let mut task_lists = Vec::new();
+    for list in raw_lists.iter().take(20) {
         let lid = list["id"].as_str().unwrap_or("").to_string();
         let ltitle = list["title"].as_str().unwrap_or("待辦").to_string();
-        if lid.is_empty() {
-            continue;
+        if !lid.is_empty() {
+            task_lists.push(GTaskList { id: lid, title: ltitle });
         }
+    }
+
+    let default_list_id = task_lists
+        .first()
+        .map(|l| l.id.clone())
+        .unwrap_or_else(|| "@default".to_string());
+
+    let mut all_tasks = Vec::new();
+    for list in &task_lists {
         let url = format!(
             "https://tasks.googleapis.com/tasks/v1/lists/{}/tasks?showCompleted=true&showHidden=false&maxResults=100",
-            urlencoding_segment(&lid)
+            urlencoding_segment(&list.id)
         );
         if let Ok(r) = client.get(&url).bearer_auth(&token).send().await {
             if let Ok(j) = r.json::<Value>().await {
@@ -550,8 +650,8 @@ pub async fn google_get_tasks(app: AppHandle) -> Result<TasksPayload, String> {
                             .unwrap_or_default();
                         all_tasks.push(GTask {
                             id: it["id"].as_str().unwrap_or("").to_string(),
-                            list_id: lid.clone(),
-                            list_title: ltitle.clone(),
+                            list_id: list.id.clone(),
+                            list_title: list.title.clone(),
                             title,
                             due,
                             done: it["status"].as_str() == Some("completed"),
@@ -565,6 +665,7 @@ pub async fn google_get_tasks(app: AppHandle) -> Result<TasksPayload, String> {
 
     Ok(TasksPayload {
         default_list_id,
+        lists: task_lists,
         tasks: all_tasks,
     })
 }
