@@ -69,6 +69,7 @@ pub struct GTask {
     pub list_id: String,
     pub list_title: String,
     pub title: String,
+    pub notes: String,
     pub due: String,
     pub done: bool,
     pub completed_at: String,
@@ -648,11 +649,13 @@ pub async fn google_get_tasks(app: AppHandle) -> Result<TasksPayload, String> {
                             .as_str()
                             .map(|s| s.chars().take(10).collect::<String>())
                             .unwrap_or_default();
+                        let notes = it["notes"].as_str().unwrap_or("").trim().to_string();
                         all_tasks.push(GTask {
                             id: it["id"].as_str().unwrap_or("").to_string(),
                             list_id: list.id.clone(),
                             list_title: list.title.clone(),
                             title,
+                            notes,
                             due,
                             done: it["status"].as_str() == Some("completed"),
                             completed_at: it["completed"].as_str().unwrap_or("").to_string(),
@@ -676,6 +679,7 @@ pub async fn google_add_task(
     list_id: String,
     title: String,
     due_date: Option<String>,
+    notes: Option<String>,
 ) -> Result<GTask, String> {
     let token = get_valid_token(&app).await?;
     let lid = if list_id.is_empty() { "@default".to_string() } else { list_id };
@@ -683,6 +687,11 @@ pub async fn google_add_task(
     if let Some(d) = due_date {
         if !d.is_empty() {
             body["due"] = json!(format!("{d}T00:00:00.000Z"));
+        }
+    }
+    if let Some(n) = notes {
+        if !n.trim().is_empty() {
+            body["notes"] = json!(n.trim());
         }
     }
 
@@ -711,6 +720,7 @@ pub async fn google_add_task(
         list_id: lid,
         list_title: String::new(),
         title: j["title"].as_str().unwrap_or("").to_string(),
+        notes: j["notes"].as_str().unwrap_or("").to_string(),
         due: j["due"].as_str().map(|s| s.chars().take(10).collect()).unwrap_or_default(),
         done: false,
         completed_at: String::new(),

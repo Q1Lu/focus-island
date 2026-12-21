@@ -33,6 +33,7 @@ const SVG_PATHS = {
   keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h8"/>',
   appearance: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/>',
   info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+  gemini: '<path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2z"/>',
   check: '<path d="M20 6L9 17l-5-5"/>',
   close: '<path d="M18 6L6 18M6 6l12 12"/>'
 };
@@ -90,20 +91,71 @@ function selectedTaskListIds() {
   return valid.length ? valid : null;
 }
 
+function parseTaskTime(notes) {
+  if (!notes) return '';
+  const m = notes.match(/\[(\d{1,2}):(\d{2})\]/) || notes.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  if (!m) return '';
+  const h = +m[1], min = +m[2];
+  if (h > 23 || min > 59) return '';
+  return `${pad(h)}:${pad(min)}`;
+}
+
+function resolveTaskTime(title, due, notes) {
+  const fromNotes = parseTaskTime(notes);
+  if (fromNotes) return fromNotes;
+  if (due && G.events.length) {
+    const clean = title.trim();
+    const hit = G.events.find(ev => !ev.all_day && ev.date === due && ev.start && ev.title.trim() === clean);
+    if (hit) return hit.start;
+  }
+  return '';
+}
+
+function taskDeadlineMs(due, dueTime) {
+  if (!due) return null;
+  const iso = dueTime ? `${due}T${dueTime}:00` : `${due}T23:59:59.999`;
+  const t = new Date(iso).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+
+function fmtMsLeft(ms) {
+  const neg = ms < 0;
+  ms = Math.abs(ms);
+  const d = Math.floor(ms / 864e5);
+  const h = Math.floor(ms / 36e5) % 24;
+  const m = Math.floor(ms / 6e4) % 60;
+  const s = Math.floor(ms / 1e3) % 60;
+  const x = Math.floor(ms % 1000);
+  return (neg ? '已逾期 ' : '剩 ') + (d ? d + '天 ' : '') + `${pad(h)}:${pad(m)}:${pad(s)}.${String(x).padStart(3, '0')}`;
+}
+
+const cdLevel = ms => ms < 0 ? 'over' : ms < 36e5 ? 'urgent' : ms < 864e5 ? 'soon' : 'ok';
+
 function activeTasks() {
   if (!G.connected) {
-    return localTodos.map(t => ({
-      id: t.id, listId: '', listTitle: '', text: t.text, due: '',
-      done: !!t.done, completedAt: t.doneAt ? new Date(t.doneAt).toISOString() : '', isGoogle: false
-    }));
+    return localTodos.map(t => {
+      const due = t.due || '';
+      const notes = t.notes || '';
+      const dueTime = t.dueTime || parseTaskTime(notes);
+      return {
+        id: t.id, listId: '', listTitle: '', text: t.text, notes, due, dueTime,
+        dl: taskDeadlineMs(due, dueTime),
+        done: !!t.done, completedAt: t.doneAt ? new Date(t.doneAt).toISOString() : '', isGoogle: false
+      };
+    });
   }
   const allow = selectedTaskListIds();
   return G.tasks
     .filter(t => !allow || allow.includes(t.list_id))
-    .map(t => ({
-      id: t.id, listId: t.list_id, listTitle: t.list_title, text: t.title, due: t.due,
-      done: t.done, completedAt: t.completed_at, isGoogle: true
-    }));
+    .map(t => {
+      const notes = t.notes || '';
+      const dueTime = resolveTaskTime(t.title, t.due, notes);
+      return {
+        id: t.id, listId: t.list_id, listTitle: t.list_title, text: t.title, notes, due: t.due, dueTime,
+        dl: taskDeadlineMs(t.due, dueTime),
+        done: t.done, completedAt: t.completed_at, isGoogle: true
+      };
+    });
 }
 
 async function refreshGoogleStatus() {
@@ -175,6 +227,20 @@ function checkEventReminders() {
   }
 }
 
+const remindedTasks = new Set();
+function checkTaskReminders() {
+  const now = Date.now();
+  for (const t of activeTasks()) {
+    if (t.done || !t.dueTime || !t.dl) continue;
+    const diff = t.dl - now;
+    const key = `${t.id}|${t.dl}`;
+    if (diff <= 0 && diff > -60e3 && !remindedTasks.has(key)) {
+      remindedTasks.add(key);
+      sysNotify('待辦時間到', `${t.dueTime} ${t.text}`);
+    }
+  }
+}
+
 /* ---------- Habitify 狀態 ---------- */
 const H = {
   connected: false,
@@ -237,7 +303,22 @@ let pomoLogs = jget('fi_pomo_logs', []);
 const savePomo = () => jset('fi_pomo', P);
 const savePomoLogs = () => jset('fi_pomo_logs', pomoLogs);
 
+let pomoEditing = false;
 const pDur = m => (m === 'focus' ? SET.focusMin : m === 'short' ? SET.shortMin : SET.longMin) * 60e3;
+const curModeMin = () => (P.mode === 'focus' ? SET.focusMin : P.mode === 'short' ? SET.shortMin : SET.longMin);
+function setModeMinutes(mins) {
+  const v = Math.max(1, Math.min(180, Math.round(mins)));
+  if (P.mode === 'focus') SET.focusMin = v;
+  else if (P.mode === 'short') SET.shortMin = v;
+  else SET.longMin = v;
+  saveSet();
+  if (!P.running) {
+    P.remMs = v * 60e3;
+    P.startAt = 0;
+    savePomo();
+  }
+  render();
+}
 const pLeft = () => P.running ? Math.max(0, P.endAt - Date.now()) : P.remMs;
 const pStarted = () => P.running || P.remMs < pDur(P.mode) - 500;
 const fmtClock = ms => {
@@ -340,7 +421,8 @@ const PAGES = [
   ['tasks', 'tasks', '待辦'],
   ['focus', 'focus', '專注'],
   ['habit', 'habit', '習慣'],
-  ['cal', 'cal', '行程']
+  ['cal', 'cal', '行程'],
+  ['gemini', 'gemini', 'Gemini']
 ];
 let curTab = jget('fi_tab', 'today');
 let isOpen = false;
@@ -419,14 +501,60 @@ function renderCard() {
   else if (curTab === 'focus') pgFocus();
   else if (curTab === 'habit') pgHabit();
   else if (curTab === 'cal') pgCal();
+  else if (curTab === 'gemini') pgGemini();
+
+  if (curTab === 'tasks') cdStart();
 }
 
-function taskRowHtml(x, ds, showListTag = false) {
+let cdRaf = 0;
+function cdUpdateNow() {
+  const now = Date.now();
+  const els = document.querySelectorAll('#isTkList .tk-cdn[data-dl]');
+  if (!els.length) return false;
+  for (const el of els) {
+    const dl = Number(el.dataset.dl);
+    if (!Number.isFinite(dl)) continue;
+    const diff = dl - now;
+    el.textContent = fmtMsLeft(diff);
+    const cls = 'tk-cdn ' + cdLevel(diff);
+    if (el.className !== cls) el.className = cls;
+  }
+  return true;
+}
+function cdTick() {
+  cdRaf = 0;
+  if (!isOpen || isSetting || curTab !== 'tasks') return;
+  if (!cdUpdateNow()) return;
+  cdRaf = requestAnimationFrame(cdTick);
+}
+function cdStart() {
+  if (!isOpen || isSetting || curTab !== 'tasks') return;
+  cdUpdateNow();
+  if (!cdRaf) cdRaf = requestAnimationFrame(cdTick);
+}
+
+function taskRowHtml(x, ds, showListTag = false, showCountdown = false) {
+  if (showCountdown) {
+    const hasMeta = x.dl != null || x.notes;
+    const cdnHtml = x.dl != null
+      ? `<span class="tk-cdn" data-dl="${x.dl}"></span>`
+      : '';
+    const noteHtml = x.notes ? `<span class="tk-note" title="${esc(x.notes)}">${esc(x.notes)}</span>` : '';
+    return `<li>
+      <button data-is="tg" data-id="${esc(x.id)}" data-lid="${esc(x.listId)}" class="is-chk" title="完成"></button>
+      <div class="tk-item">
+        <span class="is-ell" title="${esc(x.text)}">${esc(x.text)}</span>
+        ${hasMeta ? `<div class="tk-meta">${cdnHtml}${noteHtml}</div>` : ''}
+      </div>
+      ${showListTag && x.listTitle ? `<span class="cal-tag">${esc(x.listTitle)}</span>` : ''}
+      <button data-is="pomo" data-id="${esc(x.id)}" data-title="${esc(x.text)}" class="is-mini" title="用番茄鐘做這項">${ic('focus', 'ic-sm')}</button>
+    </li>`;
+  }
   return `<li>
     <button data-is="tg" data-id="${esc(x.id)}" data-lid="${esc(x.listId)}" class="is-chk" title="完成"></button>
     <span class="grow is-ell" title="${esc(x.text)}">${esc(x.text)}</span>
     ${showListTag && x.listTitle ? `<span class="cal-tag">${esc(x.listTitle)}</span>` : ''}
-    ${x.due && x.due < ds ? '<span class="is-red">逾期</span>' : x.due === ds ? '<span class="is-dim is-s">今天</span>' : x.due ? `<span class="is-dim is-s">${esc(x.due.slice(5))}</span>` : ''}
+    ${x.due && x.due < ds ? '<span class="is-red">逾期</span>' : x.due === ds ? `<span class="is-dim is-s">${x.dueTime || '今天'}</span>` : x.due ? `<span class="is-dim is-s">${esc(x.due.slice(5))}${x.dueTime ? ' ' + esc(x.dueTime) : ''}</span>` : ''}
     <button data-is="pomo" data-id="${esc(x.id)}" data-title="${esc(x.text)}" class="is-mini" title="用番茄鐘做這項">${ic('focus', 'ic-sm')}</button>
   </li>`;
 }
@@ -456,7 +584,7 @@ function pgToday() {
   const due = open.filter(x => x.due && x.due <= ds);
   const rest = open.filter(x => !(x.due && x.due <= ds));
   const list = [...due, ...rest].slice(0, 12);
-  isH('isTodo', list.map(x => taskRowHtml(x, ds, false)).join('') || '<li class="is-empty">目前沒有待辦</li>');
+  isH('isTodo', list.map(x => taskRowHtml(x, ds, false, false)).join('') || '<li class="is-empty">目前沒有待辦</li>');
 
   const input = $('isAddText');
   if (input) input.placeholder = G.connected ? '＋ 新增 Google Task（Enter）' : '＋ 新增今天待辦（Enter）';
@@ -466,8 +594,8 @@ function pgTasks() {
   const ds = todayStr();
   if (!G.connected) {
     isH('isTkBar', '<span class="is-dim is-s">本機待辦（連接 Google 可同步所有 Tasks 分類）</span>');
-    const open = activeTasks().filter(x => !x.done);
-    isH('isTkList', open.map(x => taskRowHtml(x, ds, false)).join('') || '<li class="is-empty">目前沒有待辦</li>');
+    const open = activeTasks().filter(x => !x.done).sort((a, b) => (a.dl ?? Infinity) - (b.dl ?? Infinity));
+    isH('isTkList', open.map(x => taskRowHtml(x, ds, false, true)).join('') || '<li class="is-empty">目前沒有待辦</li>');
     return;
   }
   const allow = selectedTaskListIds();
@@ -482,27 +610,33 @@ function pgTasks() {
   ].join('');
   isH('isTkBar', chips);
 
-  const open = activeTasks()
-    .filter(x => !x.done && (SET.activeTaskList === 'all' || x.listId === SET.activeTaskList));
-  const due = open.filter(x => x.due && x.due <= ds);
-  const rest = open.filter(x => !(x.due && x.due <= ds));
-  const list = [...due, ...rest];
-  isH('isTkList', list.map(x => taskRowHtml(x, ds, SET.activeTaskList === 'all' && visibleLists.length > 1)).join('') || '<li class="is-empty">這個分類目前沒有待辦</li>');
+  const list = activeTasks()
+    .filter(x => !x.done && (SET.activeTaskList === 'all' || x.listId === SET.activeTaskList))
+    .sort((a, b) => (a.dl ?? Infinity) - (b.dl ?? Infinity));
+  isH('isTkList', list.map(x => taskRowHtml(x, ds, SET.activeTaskList === 'all' && visibleLists.length > 1, true)).join('') || '<li class="is-empty">這個分類目前沒有待辦</li>');
 
   const curName = visibleLists.find(l => l.id === SET.activeTaskList)?.title;
   const input = $('isTkAddText');
-  if (input) input.placeholder = curName ? `＋ 新增到「${curName}」（Enter）` : '＋ 新增 Google Task（Enter）';
+  if (input) input.placeholder = curName ? `新增到「${curName}」…` : '新增待辦…';
 }
 
 function pgFocus() {
   const st = pStarted(), focus = P.mode === 'focus';
   const round = (P.cycles % SET.every) + (focus ? 1 : 0) || SET.every;
   const frac = 1 - pLeft() / pDur(P.mode);
+  const canAdjust = !P.running;
+  const clockHtml = pomoEditing && canAdjust
+    ? `<input id="pomoEditIn" class="pomo-edit" type="number" min="1" max="180" value="${curModeMin()}" />`
+    : `<div id="pomoClock" class="is-big${canAdjust ? ' pickable' : ''}"${canAdjust ? ' data-is="pedit" title="點一下輸入分鐘數，或滾動滑鼠滾輪調整（Shift ±1 分）"' : ''}>${fmtClock(pLeft())}</div>`;
+  const presetsHtml = canAdjust && focus
+    ? `<div class="pomo-presets">${[15, 25, 45, 60].map(m => `<button data-is="ppreset" data-min="${m}" class="${SET.focusMin === m ? 'on' : ''}">${m}分</button>`).join('')}</div>`
+    : '';
   isH('isFcL', `
     <div class="is-dim is-s">${PLABEL[P.mode]}・第 ${Math.min(round, SET.every)}/${SET.every} 輪</div>
-    <div class="is-big">${fmtClock(pLeft())}</div>
-    <div class="is-s is-dim">${P.running ? '進行中' : st ? '已暫停' : '準備好'}</div>
+    ${clockHtml}
+    <div class="is-s is-dim">${P.running ? '進行中' : st ? '已暫停' : '滾輪或點擊調時間'}</div>
     <div class="is-bar"><i style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></div>
+    ${presetsHtml}
   `);
   const ds = todayStr(), logs = pomoLogs.filter(x => x.date === ds);
   const mins = logs.reduce((s, x) => s + (x.min || 0), 0);
@@ -583,6 +717,36 @@ function pgCal() {
   isH('isCal', `
     <div class="cal-top"><span class="grow is-ell">${esc(statusTxt)}</span><button data-is="set" data-sec="gcal" class="is-mini" title="選擇日曆">${ic('settings', 'ic-sm')}</button><button data-is="gsync" class="is-mini" title="重新整理">${ic('refresh', 'ic-sm')}</button></div>
     <ul class="cal-list">${rows}</ul>
+  `);
+}
+
+const GEM_SYNC_PROMPT = '請檢查我的 Google Tasks，把備註裡有 [HH:MM] 標記的待辦，依照該時間設定成該待辦的到期時間，並保留原本標題與備註。';
+const GEM_SCHED_PROMPT = '請幫我設定排程：每天 08:00、13:00、19:00 掃描我的 Google Tasks，只要備註裡有 [HH:MM]（例如 [16:00]），就把該待辦的到期時間設成那個時間，並保留原本內容。';
+
+async function copyAndOpenGemini(promptText, toastText) {
+  try { await navigator.clipboard.writeText(promptText); } catch {}
+  invoke('open_external_url', { url: 'https://gemini.google.com/app' }).catch(() => {});
+  flash(toastText || '已複製指令並開啟 Gemini（Ctrl+V 貼上）', 3200);
+}
+
+function pgGemini() {
+  if (document.activeElement?.id === 'isGemIn') return;
+  const tagged = activeTasks().filter(x => !x.done && parseTaskTime(x.notes));
+  const statusTxt = tagged.length
+    ? `目前有 ${tagged.length} 筆待辦備註含 [HH:MM] 時間標記`
+    : '目前沒有含 [HH:MM] 標記的未完成待辦';
+  isH('isGem', `
+    <div class="gem-box">
+      <div class="is-s is-dim">${esc(statusTxt)}</div>
+      <div class="gem-row">
+        <button data-is="gemsync" class="gem-btn">${ic('gemini', 'ic-sm')}<span>複製同步時間指令並開啟</span></button>
+        <button data-is="gemsched" class="gem-btn">${ic('cal', 'ic-sm')}<span>複製每日排程指令</span></button>
+      </div>
+      <form id="isGemForm" class="gem-form">
+        <input id="isGemIn" class="is-in" placeholder="輸入指令，Enter 複製並開啟 Gemini…" autocomplete="off" />
+        <button type="submit" class="tk-sub" title="複製並開啟 Gemini">↗</button>
+      </form>
+    </div>
   `);
 }
 
@@ -741,7 +905,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.4.1</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.4.2</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -793,7 +957,7 @@ function setOpen(o) {
 
 const isTyping = () => {
   const a = document.activeElement;
-  return a && /INPUT|TEXTAREA/.test(a.tagName) && a.value.length > 0;
+  return !!(a && /INPUT|TEXTAREA/.test(a.tagName));
 };
 
 async function tickHover() {
@@ -832,25 +996,52 @@ function render() {
   fitBounds(false);
 }
 
-async function addTaskWithText(text, listId) {
+async function addTaskWithText(text, listId, dueDate = null, notes = null, dueTime = '') {
   if (!text) return;
+  const dateVal = dueDate || (dueTime ? todayStr() : null);
+  const noteVal = notes || (dueTime ? `[${dueTime}]` : null);
   if (G.connected) {
     const targetList = listId && listId !== 'all' ? listId : (selectedTaskListIds()?.[0] || G.defaultListId);
     try {
-      const created = await invoke('google_add_task', { listId: targetList, title: text, dueDate: todayStr() });
+      const created = await invoke('google_add_task', {
+        listId: targetList,
+        title: text,
+        dueDate: dateVal || todayStr(),
+        notes: noteVal
+      });
       if (created) {
         const lObj = G.taskLists.find(l => l.id === targetList);
         if (lObj) created.list_title = lObj.title;
         G.tasks.unshift(created);
       }
-      flash('已新增至 Google Tasks', 2500);
+      flash(noteVal ? `已新增待辦 ${noteVal}` : '已新增至 Google Tasks', 2500);
     } catch (err) {
       flash('新增失敗：' + err, 3500);
     }
   } else {
-    localTodos.unshift({ id: uid(), text, done: false, created: Date.now() });
+    localTodos.unshift({
+      id: uid(),
+      text,
+      due: dateVal || todayStr(),
+      dueTime: dueTime || '',
+      notes: noteVal || '',
+      done: false,
+      created: Date.now()
+    });
     saveLocalTodos();
-    flash('已加入今日待辦', 2500);
+    flash(noteVal ? `已加入待辦 ${noteVal}` : '已加入今日待辦', 2500);
+  }
+  render();
+}
+
+function commitPomoEdit(apply) {
+  if (!pomoEditing) return;
+  const inp = $('pomoEditIn');
+  const val = inp ? parseInt(inp.value, 10) : NaN;
+  pomoEditing = false;
+  if (apply && Number.isFinite(val) && val >= 1) {
+    setModeMinutes(val);
+    return;
   }
   render();
 }
@@ -864,17 +1055,45 @@ $('island').addEventListener('click', async e => {
   }
   const act = b.dataset.is, id = b.dataset.id;
   switch (act) {
-    case 'tab': curTab = id; jset('fi_tab', curTab); break;
-    case 'prev': { const i = PAGES.findIndex(x => x[0] === curTab); curTab = PAGES[(i - 1 + PAGES.length) % PAGES.length][0]; jset('fi_tab', curTab); break; }
-    case 'next': { const i = PAGES.findIndex(x => x[0] === curTab); curTab = PAGES[(i + 1) % PAGES.length][0]; jset('fi_tab', curTab); break; }
+    case 'tab': pomoEditing = false; curTab = id; jset('fi_tab', curTab); break;
+    case 'prev': { pomoEditing = false; const i = PAGES.findIndex(x => x[0] === curTab); curTab = PAGES[(i - 1 + PAGES.length) % PAGES.length][0]; jset('fi_tab', curTab); break; }
+    case 'next': { pomoEditing = false; const i = PAGES.findIndex(x => x[0] === curTab); curTab = PAGES[(i + 1) % PAGES.length][0]; jset('fi_tab', curTab); break; }
     case 'tkcat': SET.activeTaskList = id; saveSet(); break;
     case 'set': openSettings(b.dataset.sec || 'general'); return;
     case 'gsync': syncGoogle(true); return;
     case 'openurl': if (b.dataset.url) invoke('open_external_url', { url: b.dataset.url }).catch(() => {}); return;
-    case 'go': pStartPause(); return;
+    case 'go': pomoEditing = false; pStartPause(); return;
     case 'fin': pFinish(false); return;
-    case 'preset': pSetMode(P.mode); break;
-    case 'pmode': if (P.running) flash('先暫停再切換模式'); else pSetMode(id); break;
+    case 'preset': pomoEditing = false; pSetMode(P.mode); break;
+    case 'pmode': pomoEditing = false; if (P.running) flash('先暫停再切換模式'); else pSetMode(id); break;
+    case 'pedit': {
+      if (P.running) return;
+      pomoEditing = true;
+      render();
+      const inp = $('pomoEditIn');
+      if (inp) {
+        inp.focus();
+        inp.select();
+        inp.onkeydown = ev => {
+          if (ev.key === 'Enter') { ev.preventDefault(); commitPomoEdit(true); }
+          else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); commitPomoEdit(false); }
+        };
+        inp.onblur = () => commitPomoEdit(true);
+      }
+      return;
+    }
+    case 'ppreset': {
+      if (P.running) return;
+      const m = parseInt(b.dataset.min, 10);
+      if (Number.isFinite(m)) setModeMinutes(m);
+      return;
+    }
+    case 'gemsync':
+      copyAndOpenGemini(GEM_SYNC_PROMPT, '已複製同步時間指令並開啟 Gemini（Ctrl+V 貼上）');
+      return;
+    case 'gemsched':
+      copyAndOpenGemini(GEM_SCHED_PROMPT, '已複製每日排程指令並開啟 Gemini（Ctrl+V 貼上）');
+      return;
     case 'tg': {
       const lid = b.dataset.lid || '';
       if (G.connected) {
@@ -971,6 +1190,14 @@ $('island').addEventListener('click', async e => {
   render();
 });
 
+$('isFcL').addEventListener('wheel', e => {
+  if (P.running || pomoEditing || curTab !== 'focus') return;
+  e.preventDefault();
+  const step = e.shiftKey ? 1 : 5;
+  const delta = e.deltaY < 0 ? step : -step;
+  setModeMinutes(curModeMin() + delta);
+}, { passive: false });
+
 $('isAdd').onsubmit = async e => {
   e.preventDefault();
   const text = $('isAddText').value.trim();
@@ -981,9 +1208,25 @@ $('isAdd').onsubmit = async e => {
 $('isTkAdd').onsubmit = async e => {
   e.preventDefault();
   const text = $('isTkAddText').value.trim();
+  const dueDate = $('isTkAddDate')?.value || '';
+  const dueTime = $('isTkAddTime')?.value || '';
+  if (!text) return;
   $('isTkAddText').value = '';
-  await addTaskWithText(text, SET.activeTaskList);
+  if ($('isTkAddDate')) $('isTkAddDate').value = '';
+  if ($('isTkAddTime')) $('isTkAddTime').value = '';
+  await addTaskWithText(text, SET.activeTaskList, dueDate || null, dueTime ? `[${dueTime}]` : null, dueTime);
 };
+
+$('isGem').addEventListener('submit', e => {
+  if (e.target.id !== 'isGemForm') return;
+  e.preventDefault();
+  const inp = $('isGemIn');
+  const q = (inp?.value || '').trim();
+  if (!q) return;
+  inp.value = '';
+  inp.blur();
+  copyAndOpenGemini(q, '已複製內容並開啟 Gemini（Ctrl+V 貼上）');
+});
 
 $('isSet').addEventListener('click', async e => {
   if (e.target.closest('#stClose')) return closeSettings();
@@ -1125,7 +1368,8 @@ $('isSet').addEventListener('change', async e => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (isSetting) closeSettings();
+    if (pomoEditing) commitPomoEdit(false);
+    else if (isSetting) closeSettings();
     else if (isOpen) setOpen(false);
   }
 });
@@ -1149,6 +1393,7 @@ setInterval(() => {
   if (P.running && pLeft() <= 0) pFinish(true);
   if (lastDone && Date.now() >= lastDone.until) lastDone = null;
   checkEventReminders();
+  checkTaskReminders();
   render();
 }, 1000);
 setInterval(tickHover, 140);

@@ -1,6 +1,6 @@
 [package]
 name = "focus-island"
-version = "0.4.1"
+version = "0.4.2"
 description = "Windows Dynamic Island for Pomodoro, Google Calendar, Google Tasks, and Habitify"
 authors = ["Q1Lu"]
 edition = "2021"

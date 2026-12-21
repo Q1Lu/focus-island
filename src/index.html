@@ -33,8 +33,11 @@
         <div class="is-pane col" data-pane="tasks">
           <div class="tk-bar" id="isTkBar"></div>
           <ul class="is-list tk-list" id="isTkList"></ul>
-          <form id="isTkAdd">
-            <input id="isTkAddText" class="is-in" placeholder="＋ 新增待辦到目前分類（Enter）" autocomplete="off">
+          <form id="isTkAdd" class="tk-form">
+            <input id="isTkAddText" class="is-in tk-name" placeholder="Task 名稱" autocomplete="off" required>
+            <input id="isTkAddDate" type="date" class="is-in tk-dt" title="截止日期">
+            <input id="isTkAddTime" type="time" class="is-in tk-tm" title="截止時間（寫入備註）">
+            <button type="submit" class="tk-sub" title="新增待辦">＋</button>
           </form>
         </div>
 
@@ -49,6 +52,9 @@
 
         <!-- 📅 行程（Google Calendar） -->
         <div class="is-pane col" data-pane="cal" id="isCal"></div>
+
+        <!-- ✨ Gemini -->
+        <div class="is-pane col" data-pane="gemini" id="isGem"></div>
 
         <button class="is-arrow r" data-is="next" title="下一頁">›</button>
       </div>
