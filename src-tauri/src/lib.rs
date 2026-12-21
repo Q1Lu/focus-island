@@ -1,3 +1,5 @@
+mod google;
+
 use serde::Serialize;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -227,7 +229,17 @@ pub fn run() {
             set_window_visible,
             is_fullscreen_active,
             get_autostart,
-            set_autostart
+            set_autostart,
+            google::google_status,
+            google::google_save_creds,
+            google::google_login,
+            google::google_logout,
+            google::google_get_events,
+            google::google_get_tasks,
+            google::google_add_task,
+            google::google_toggle_task,
+            google::google_log_pomo,
+            google::open_external_url
         ])
         .setup(|app| {
             setup_tray(app)?;

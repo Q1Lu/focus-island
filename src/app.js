@@ -1,4 +1,4 @@
-/* Focus Island — Dynamic Island Frontend (Phase 1 + Phase 2) */
+/* Focus Island — Dynamic Island Frontend (Phase 1 + Phase 2 + Phase 3 Google Calendar & Tasks) */
 const T = window.__TAURI__;
 const invoke = (cmd, args) => T?.core?.invoke ? T.core.invoke(cmd, args) : Promise.resolve(null);
 const listen = (ev, cb) => T?.event?.listen ? T.event.listen(ev, cb) : Promise.resolve(() => {});
@@ -23,6 +23,9 @@ const SVG_PATHS = {
   pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
   stop: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
   reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+  ext: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
+  video: '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/>',
   battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/>',
   charging: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M11 9l-2 3h3l-2 3"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
@@ -46,14 +49,91 @@ const SET = Object.assign({
   longMin: 15,
   every: 4,
   sound: true,
+  logPomoToCal: false,
   autostart: false
 }, jget('fi_set', {}));
 const saveSet = () => jset('fi_set', SET);
 
-/* ---------- 本機快速待辦（Phase 3 將與 Google Tasks 雙向同步） ---------- */
-let todos = jget('fi_todos', []);
-const saveTodos = () => jset('fi_todos', todos);
-let lastDone = null;
+/* ---------- Google Calendar & Tasks 狀態 ---------- */
+const G = {
+  connected: false,
+  has_creds: false,
+  client_id: '',
+  has_secret: false,
+  email: '',
+  busy: false,
+  syncing: false,
+  err: '',
+  lastSync: 0,
+  events: [],
+  tasks: [],
+  defaultListId: '@default'
+};
+const remindedEvents = new Set();
+
+/* ---------- 本機備援待辦（未連 Google 時使用） ---------- */
+let localTodos = jget('fi_todos', []);
+const saveLocalTodos = () => jset('fi_todos', localTodos);
+let lastDone = null; // { id, listId, text, isGoogle, until }
+
+function activeTasks() {
+  return G.connected
+    ? G.tasks.map(t => ({ id: t.id, listId: t.list_id, text: t.title, due: t.due, done: t.done, completedAt: t.completed_at, isGoogle: true }))
+    : localTodos.map(t => ({ id: t.id, listId: '', text: t.text, due: '', done: !!t.done, completedAt: t.doneAt ? new Date(t.doneAt).toISOString() : '', isGoogle: false }));
+}
+
+async function refreshGoogleStatus() {
+  const st = await invoke('google_status');
+  if (st) Object.assign(G, st);
+  if (G.connected) syncGoogle(false);
+}
+
+async function syncGoogle(manual = false) {
+  if (!G.connected || G.syncing) return;
+  G.syncing = true;
+  if (manual) G.err = '';
+  render();
+  try {
+    const [evs, tp] = await Promise.all([
+      invoke('google_get_events'),
+      invoke('google_get_tasks')
+    ]);
+    if (Array.isArray(evs)) G.events = evs;
+    if (tp && Array.isArray(tp.tasks)) {
+      G.tasks = tp.tasks;
+      G.defaultListId = tp.default_list_id || '@default';
+    }
+    G.lastSync = Date.now();
+    G.err = '';
+    if (manual) flash('Google 已同步', 2200);
+  } catch (e) {
+    G.err = String(e || '同步失敗');
+    if (manual) flash('同步失敗，請檢查設定', 3500);
+  }
+  G.syncing = false;
+  render();
+  if (isSetting && setSec === 'integrations') renderSettings();
+}
+
+function nextUpcomingEvent() {
+  const ds = todayStr(), now = Date.now();
+  return G.events.find(ev => !ev.all_day && ev.date === ds && ev.start_ms && ev.start_ms + 15 * 60e3 > now) || null;
+}
+
+function checkEventReminders() {
+  if (!G.connected) return;
+  const now = Date.now(), ds = todayStr();
+  for (const ev of G.events) {
+    if (ev.all_day || ev.date !== ds || !ev.start_ms) continue;
+    const diff = ev.start_ms - now;
+    const key = `${ev.id}|${ev.start_ms}`;
+    if (diff > 0 && diff <= 10 * 60e3 && !remindedEvents.has(key)) {
+      remindedEvents.add(key);
+      const mins = Math.max(1, Math.round(diff / 60e3));
+      sysNotify('行程即將開始', `${ev.start} ${ev.title}（${mins} 分鐘後）`);
+    }
+  }
+}
 
 /* ---------- 番茄鐘 ---------- */
 const PLABEL = { focus: '專注', short: '短休息', long: '長休息' };
@@ -61,9 +141,11 @@ const P = Object.assign({
   mode: 'focus',
   running: false,
   endAt: 0,
+  startAt: 0,
   remMs: 25 * 60e3,
   cycles: 0,
-  todoId: ''
+  todoId: '',
+  todoTitle: ''
 }, jget('fi_pomo', {}));
 let pomoLogs = jget('fi_pomo_logs', []);
 const savePomo = () => jset('fi_pomo', P);
@@ -76,7 +158,7 @@ const fmtClock = ms => {
   const s = Math.ceil(Math.max(0, ms) / 1000);
   return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
 };
-const taskTitle = id => todos.find(x => x.id === id)?.text || '';
+const taskTitle = id => activeTasks().find(x => x.id === id)?.text || P.todoTitle || '';
 
 function beep() {
   if (!SET.sound) return;
@@ -113,6 +195,7 @@ function pSetMode(m) {
   P.running = false;
   P.remMs = pDur(m);
   P.endAt = 0;
+  P.startAt = 0;
   savePomo();
 }
 
@@ -124,6 +207,7 @@ function pStartPause() {
     flash('番茄鐘已暫停');
   } else {
     const ms = P.remMs > 1000 ? P.remMs : pDur(P.mode);
+    if (!P.startAt) P.startAt = Date.now();
     P.running = true;
     P.endAt = Date.now() + ms;
     flash(P.mode === 'focus' ? '開始專注' : '開始休息');
@@ -136,9 +220,15 @@ function pFinish(auto = false) {
   if (P.mode === 'focus') {
     const spentMs = pDur('focus') - pLeft();
     const min = Math.max(1, Math.round(spentMs / 60e3));
+    const endMs = Date.now();
+    const startMs = P.startAt || (endMs - min * 60e3);
+    const title = taskTitle(P.todoId);
     if (spentMs >= 60e3 || auto) {
-      pomoLogs.push({ id: uid(), date: todayStr(), min, todoId: P.todoId, at: Date.now() });
+      pomoLogs.push({ id: uid(), date: todayStr(), min, todoId: P.todoId, title, at: endMs });
       savePomoLogs();
+      if (G.connected && SET.logPomoToCal) {
+        invoke('google_log_pomo', { title, startMs, endMs }).catch(() => {});
+      }
     }
     P.cycles += 1;
     const next = P.cycles % SET.every === 0 ? 'long' : 'short';
@@ -191,7 +281,7 @@ function batHtml() {
 }
 function todayCounts() {
   const ds = todayStr();
-  const list = todos.filter(x => !x.done || (x.doneAt && new Date(x.doneAt).toISOString().slice(0, 10) === ds));
+  const list = activeTasks().filter(x => !x.done || (x.completedAt && x.completedAt.slice(0, 10) === ds));
   const done = list.filter(x => x.done).length;
   return { done, total: list.length };
 }
@@ -203,6 +293,7 @@ function ringHtml() {
 
 function renderPill() {
   const d = new Date(), clk = `<b class="is-clock">${clockStr()}</b>`;
+  const ne = nextUpcomingEvent();
   let mid = '';
   if (lastDone && Date.now() < lastDone.until) {
     mid = `${ic('check', 'ic-sm')}<span class="is-txt">已完成「${esc(lastDone.text)}」</span><button class="is-undo-pill" data-is="undo">復原</button>`;
@@ -212,6 +303,8 @@ function renderPill() {
     const col = P.mode === 'focus' ? '#f5f5f7' : '#a1a1aa';
     const label = P.mode === 'focus' ? (taskTitle(P.todoId) || '專注中') : PLABEL[P.mode];
     mid = `<span class="is-dot" style="background:${col}"></span><b class="is-num">${fmtClock(pLeft())}</b>${P.running ? '' : '<span class="is-dim">暫停</span>'}<span class="is-txt is-dim">${esc(label)}</span>`;
+  } else if (ne && ne.start_ms - Date.now() <= 60 * 60e3) {
+    mid = `${ic('cal', 'ic-sm')}<b class="is-num">${esc(ne.start)}</b><span class="is-txt">${esc(ne.title)}</span>`;
   } else {
     mid = `<span class="is-txt is-dim">${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</span>`;
   }
@@ -222,7 +315,7 @@ function renderCard() {
   const p = PAGES.find(x => x[0] === curTab) || PAGES[0];
   const d = new Date();
   isH('isTitle', `${ic(p[1], 'ic-sm')}<span>${p[2]}</span>`);
-  isH('isHeadR', `<span class="is-dim">週${WD[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}</span><b>${clockStr()}</b>${batHtml()}`);
+  isH('isHeadR', `${G.connected ? `<button data-is="gsync" class="is-mini" title="立即同步 Google">${ic('refresh', 'ic-sm')}</button>` : ''}<span class="is-dim">週${WD[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}</span><b>${clockStr()}</b>${batHtml()}`);
   isH('isDock', PAGES.map(([k, icon, n]) =>
     `<button data-is="tab" data-id="${k}" class="is-dk${k === curTab ? ' on' : ''}" title="${n}">${ic(icon)}</button>`
   ).join('') + `<span class="is-dk-sep"></span><button data-is="set" class="is-dk" title="設定">${ic('settings')}</button>`);
@@ -235,24 +328,41 @@ function renderCard() {
 }
 
 function pgToday() {
+  const ds = todayStr();
   const c = todayCounts();
+  const ne = nextUpcomingEvent();
   const undoHtml = lastDone && Date.now() < lastDone.until
     ? `<div class="is-undo-bar"><span class="grow is-ell">已完成「${esc(lastDone.text)}」</span><button class="is-undo-pill" data-is="undo">復原</button></div>`
     : '';
+  const evBlock = !G.connected
+    ? `<button class="is-ev-btn" data-is="set" data-sec="integrations">${ic('cal', 'ic-sm')}<span>連接 Google 日曆</span></button>`
+    : ne
+      ? `<div class="is-s is-ell" style="margin-top:6px;display:flex;align-items:center;gap:5px">${ic('cal', 'ic-sm')}<b>${esc(ne.start)}</b><span class="is-ell">${esc(ne.title)}</span></div>` +
+        (ne.meet_url ? `<button class="is-ev-btn" data-is="openurl" data-url="${esc(ne.meet_url)}">${ic('video', 'ic-sm')}<span>加入會議</span></button>` : '')
+      : `<div class="is-s is-dim" style="margin-top:6px;display:flex;align-items:center;gap:5px">${ic('cal', 'ic-sm')}<span>今日接下來無行程</span></div>`;
+
   isH('isTdL', `
     <div class="is-big">${c.done}<span class="is-unit">/${c.total}</span></div>
-    <div class="is-dim is-s">今日待辦完成</div>
-    <div class="is-s is-dim" style="margin-top:6px;display:flex;align-items:center;gap:5px">${ic('cal', 'ic-sm')}<span>Google 日曆（Phase 3）</span></div>
+    <div class="is-dim is-s">${G.connected ? 'Google Tasks 今日進度' : '今日待辦完成'}</div>
+    ${evBlock}
     ${undoHtml}
   `);
-  const open = todos.filter(x => !x.done).slice(0, 12);
-  isH('isTodo', open.map(x => `
+
+  const open = activeTasks().filter(x => !x.done);
+  const due = open.filter(x => x.due && x.due <= ds);
+  const rest = open.filter(x => !(x.due && x.due <= ds));
+  const list = [...due, ...rest].slice(0, 14);
+  isH('isTodo', list.map(x => `
     <li>
-      <button data-is="tg" data-id="${x.id}" class="is-chk" title="完成"></button>
+      <button data-is="tg" data-id="${esc(x.id)}" data-lid="${esc(x.listId)}" class="is-chk" title="完成"></button>
       <span class="grow is-ell">${esc(x.text)}</span>
-      <button data-is="pomo" data-id="${x.id}" class="is-mini" title="用番茄鐘做這項">${ic('focus', 'ic-sm')}</button>
+      ${x.due && x.due < ds ? '<span class="is-red">逾期</span>' : x.due === ds ? '<span class="is-dim is-s">今天</span>' : ''}
+      <button data-is="pomo" data-id="${esc(x.id)}" data-title="${esc(x.text)}" class="is-mini" title="用番茄鐘做這項">${ic('focus', 'ic-sm')}</button>
     </li>
   `).join('') || '<li class="is-empty">目前沒有待辦</li>');
+
+  const input = $('isAddText');
+  if (input) input.placeholder = G.connected ? '＋ 新增 Google Task（Enter）' : '＋ 新增今天待辦（Enter）';
 }
 
 function pgFocus() {
@@ -277,7 +387,7 @@ function pgFocus() {
       ${Object.keys(PLABEL).map(m => `<button data-is="pmode" data-id="${m}" class="${P.mode === m ? 'on' : ''}">${PLABEL[m].replace('休息', '休')}</button>`).join('')}
     </div>
     <div class="is-dots">${Array.from({ length: SET.every }, (_, i) => `<i class="${i < P.cycles % SET.every ? 'on' : ''}"></i>`).join('')}</div>
-    <div class="is-dim is-s is-ell">今天專注 ${mins} 分・${logs.length} 段${focus && P.todoId ? `・${esc(taskTitle(P.todoId))}` : ''}</div>
+    <div class="is-dim is-s is-ell">今天專注 ${mins} 分・${logs.length} 段${focus && taskTitle(P.todoId) ? `・${esc(taskTitle(P.todoId))}` : ''}</div>
   `);
 }
 
@@ -293,13 +403,33 @@ function pgHabit() {
 }
 
 function pgCal() {
+  if (!G.connected) {
+    isH('isCal', `
+      <div class="is-connect-box">
+        ${ic('cal', 'ic-lg')}
+        <b>Google Calendar & Tasks</b>
+        <div class="is-dim is-s">登入 Google 帳號後，自動同步今明兩天行程與 Google Tasks（登入一次永久有效）。</div>
+        <button data-is="set" data-sec="integrations" class="is-pill-btn pri">連接 Google 帳號</button>
+      </div>
+    `);
+    return;
+  }
+  const ds = todayStr();
+  const rows = G.events.map(ev => {
+    const isTmr = ev.date > ds;
+    const t = ev.all_day ? '全天' : ev.start;
+    return `<li>
+      <span class="cal-time">${esc(t)}</span>
+      ${isTmr ? '<span class="cal-tag">明天</span>' : ''}
+      <span class="grow is-ell" title="${esc(ev.title)}">${esc(ev.title)}</span>
+      ${ev.meet_url ? `<button data-is="openurl" data-url="${esc(ev.meet_url)}" class="is-mini" title="開啟會議連結">${ic('ext', 'ic-sm')}</button>` : ''}
+    </li>`;
+  }).join('') || '<li class="is-empty">今明兩天沒有行程</li>';
+
+  const statusTxt = G.syncing ? '同步中…' : G.err ? G.err : `今明兩天共 ${G.events.length} 筆行程`;
   isH('isCal', `
-    <div class="is-connect-box">
-      ${ic('cal', 'ic-lg')}
-      <b>Google Calendar & Tasks</b>
-      <div class="is-dim is-s">Phase 3 串接 Google OAuth（永久 Refresh Token）後，這裡會自動同步你的今日行程與待辦。</div>
-      <button data-is="set" data-sec="integrations" class="is-pill-btn pri">前往整合設定</button>
-    </div>
+    <div class="cal-top"><span class="grow is-ell">${esc(statusTxt)}</span><button data-is="gsync" class="is-mini" title="重新整理">${ic('refresh', 'ic-sm')}</button></div>
+    <ul class="cal-list">${rows}</ul>
   `);
 }
 
@@ -311,8 +441,9 @@ async function openSettings(sec = 'general') {
   applyLook();
   monitors = (await invoke('get_monitors')) || [];
   try { SET.autostart = !!(await invoke('get_autostart')); } catch {}
+  try { const st = await invoke('google_status'); if (st) Object.assign(G, st); } catch {}
   const m = pickMonitor();
-  const w = 560, h = 420;
+  const w = 580, h = 450;
   if (m) await invoke('set_island_bounds', { x: m.x + (m.width - w) / 2, y: m.y + (m.height - h) / 2, width: w, height: h });
   renderSettings();
 }
@@ -370,16 +501,27 @@ function renderSettings() {
         <div class="st-row"><div class="grow">長休息（分鐘）</div><span class="st-num"><input type="number" min="1" max="60" data-num="longMin" value="${SET.longMin}"></span></div>
         <div class="st-row"><div class="grow">每幾輪一次長休息</div><span class="st-num"><input type="number" min="2" max="10" data-num="every" value="${SET.every}"></span></div>
         <div class="st-row"><div class="grow">時間到播放提示音</div><label class="st-sw"><input type="checkbox" data-chk="sound" ${SET.sound ? 'checked' : ''}><i></i></label></div>
+        <div class="st-row"><div class="grow">專注完成自動記錄到 Google 日曆<div class="st-sub">需先連接 Google 帳號</div></div><label class="st-sw"><input type="checkbox" data-chk="logPomoToCal" ${SET.logPomoToCal ? 'checked' : ''}><i></i></label></div>
       </div>`;
   } else if (setSec === 'integrations') {
     html += `<h2>帳號與整合</h2>
-      <div class="st-h">Google Calendar & Tasks（Phase 3）</div>
+      <div class="st-h">Google Calendar & Tasks（桌面應用程式 OAuth）</div>
       <div class="st-grp">
-        <div class="st-row"><div class="grow">Google 帳號<div class="st-sub">將透過本機 OAuth 取得永久 Refresh Token</div></div><span class="is-dim">即將推出</span></div>
+        <div class="st-col">
+          <div class="st-sub">在 Google Cloud Console 啟用 <b>Calendar API</b> 與 <b>Tasks API</b>，建立一組「<b>桌面應用程式</b>」OAuth 憑證後貼上：</div>
+          <label class="is-s">Client ID<input id="gCid" class="st-in full" value="${esc(G.client_id)}" placeholder="xxxx.apps.googleusercontent.com"></label>
+          <label class="is-s">Client Secret${G.has_secret ? ' <span class="st-ok">（已儲存，留空不變）</span>' : ''}<input id="gCsec" type="password" class="st-in full" placeholder="GOCSPX-..."></label>
+          <div class="st-actions">
+            <button type="button" class="st-btn" id="gLoginBtn" ${G.busy ? 'disabled' : ''}>${G.busy ? '等待瀏覽器授權…' : G.connected ? '重新登入 Google' : '儲存並登入 Google'}</button>
+            ${G.connected ? '<button type="button" class="st-btn" id="gSyncBtn">立即同步</button><button type="button" class="st-btn danger" id="gLogoutBtn">中斷連線</button>' : ''}
+          </div>
+          ${G.connected ? `<div class="st-ok">已連線：${esc(G.email || 'Google 帳號')}（自動續期）</div>` : ''}
+          ${G.err ? `<div class="st-err">${esc(G.err)}</div>` : ''}
+        </div>
       </div>
       <div class="st-h">Habitify（Phase 4）</div>
       <div class="st-grp">
-        <div class="st-row"><div class="grow">Habitify API Key<div class="st-sub">在 Habitify App → Settings → AI & MCP → API 產生</div></div><span class="is-dim">即將推出</span></div>
+        <div class="st-row"><div class="grow">Habitify API Key<div class="st-sub">在 Habitify App → Settings → AI & MCP → API 產生</div></div><span class="is-dim">下一步實作</span></div>
       </div>`;
   } else {
     html += `<h2>快捷鍵與關於</h2>
@@ -389,7 +531,7 @@ function renderSettings() {
         <div class="st-row"><div class="grow">收合動態島／關閉設定</div><b>Esc</b></div>
       </div>
       <div class="st-h">版本</div>
-      <div class="st-grp"><div class="st-row"><div class="grow">Focus Island</div><span class="is-dim">v0.1.1 (Tauri v2)</span></div></div>`;
+      <div class="st-grp"><div class="st-row"><div class="grow">Focus Island</div><span class="is-dim">v0.2.0 (Tauri v2)</span></div></div>`;
   }
   $('isSetMain').innerHTML = html;
 }
@@ -415,7 +557,7 @@ async function fitBounds(force = false, cursor = null) {
   if (!m) return;
   const el = isOpen ? $('isCard') : $('isPill');
   const z = ({ '100': 1, '115': 1.15, '130': 1.3 }[SET.size] || 1);
-  const earPadX = SET.style === 'classic' ? 36 : 0; // 左右各預留 18px 給倒圓角耳朵
+  const earPadX = SET.style === 'classic' ? 36 : 0;
   const padY = SET.style === 'floating' ? 8 : 0;
   const w = Math.ceil((el.offsetWidth + earPadX) * z);
   const h = Math.ceil((el.offsetHeight + padY) * z);
@@ -475,7 +617,7 @@ function render() {
 }
 
 /* ---------- 事件綁定 ---------- */
-$('island').addEventListener('click', e => {
+$('island').addEventListener('click', async e => {
   const b = e.target.closest('[data-is]');
   if (!b) {
     if (!isOpen && e.target.closest('#isPill')) setOpen(true);
@@ -487,29 +629,53 @@ $('island').addEventListener('click', e => {
     case 'prev': { const i = PAGES.findIndex(x => x[0] === curTab); curTab = PAGES[(i - 1 + PAGES.length) % PAGES.length][0]; jset('fi_tab', curTab); break; }
     case 'next': { const i = PAGES.findIndex(x => x[0] === curTab); curTab = PAGES[(i + 1) % PAGES.length][0]; jset('fi_tab', curTab); break; }
     case 'set': openSettings(b.dataset.sec || 'general'); return;
+    case 'gsync': syncGoogle(true); return;
+    case 'openurl': if (b.dataset.url) invoke('open_external_url', { url: b.dataset.url }).catch(() => {}); return;
     case 'go': pStartPause(); return;
     case 'fin': pFinish(false); return;
     case 'preset': pSetMode(P.mode); break;
     case 'pmode': if (P.running) flash('先暫停再切換模式'); else pSetMode(id); break;
     case 'tg': {
-      const t = todos.find(x => x.id === id);
-      if (t) {
-        t.done = true; t.doneAt = Date.now(); saveTodos();
-        lastDone = { id: t.id, text: t.text, until: Date.now() + 5000 };
+      const lid = b.dataset.lid || '';
+      if (G.connected) {
+        const t = G.tasks.find(x => x.id === id);
+        if (t) {
+          t.done = true; t.completed_at = new Date().toISOString();
+          lastDone = { id: t.id, listId: lid || t.list_id, text: t.title, isGoogle: true, until: Date.now() + 5000 };
+          render();
+          invoke('google_toggle_task', { listId: lid || t.list_id, taskId: t.id, done: true }).catch(err => {
+            t.done = false; flash('同步失敗：' + err, 3500); render();
+          });
+        }
+      } else {
+        const t = localTodos.find(x => x.id === id);
+        if (t) {
+          t.done = true; t.doneAt = Date.now(); saveLocalTodos();
+          lastDone = { id: t.id, listId: '', text: t.text, isGoogle: false, until: Date.now() + 5000 };
+        }
       }
       break;
     }
     case 'undo': {
       if (lastDone) {
-        const t = todos.find(x => x.id === lastDone.id);
-        if (t) { t.done = false; delete t.doneAt; saveTodos(); }
+        const u = lastDone;
         lastDone = null;
-        flash('已復原待辦', 2500);
+        if (u.isGoogle) {
+          const t = G.tasks.find(x => x.id === u.id);
+          if (t) { t.done = false; t.completed_at = ''; }
+          flash('已復原 Google Task', 2500);
+          invoke('google_toggle_task', { listId: u.listId, taskId: u.id, done: false }).catch(err => flash('復原失敗：' + err, 3500));
+        } else {
+          const t = localTodos.find(x => x.id === u.id);
+          if (t) { t.done = false; delete t.doneAt; saveLocalTodos(); }
+          flash('已復原待辦', 2500);
+        }
       }
       return;
     }
     case 'pomo':
       P.todoId = id;
+      P.todoTitle = b.dataset.title || '';
       if (!P.running && P.mode !== 'focus') pSetMode('focus');
       savePomo();
       if (!P.running) pStartPause();
@@ -519,14 +685,24 @@ $('island').addEventListener('click', e => {
   render();
 });
 
-$('isAdd').onsubmit = e => {
+$('isAdd').onsubmit = async e => {
   e.preventDefault();
   const text = $('isAddText').value.trim();
   if (!text) return;
-  todos.unshift({ id: uid(), text, done: false, created: Date.now() });
-  saveTodos();
   $('isAddText').value = '';
-  flash('已加入今日待辦', 2500);
+  if (G.connected) {
+    try {
+      const created = await invoke('google_add_task', { listId: G.defaultListId, title: text, dueDate: todayStr() });
+      if (created) G.tasks.unshift(created);
+      flash('已新增至 Google Tasks', 2500);
+    } catch (err) {
+      flash('新增失敗：' + err, 3500);
+    }
+  } else {
+    localTodos.unshift({ id: uid(), text, done: false, created: Date.now() });
+    saveLocalTodos();
+    flash('已加入今日待辦', 2500);
+  }
   render();
 };
 
@@ -538,6 +714,34 @@ $('isSet').addEventListener('click', async e => {
   if (seg) {
     SET[seg.dataset.s] = seg.dataset.v;
     saveSet(); applyLook(); renderSettings();
+    return;
+  }
+  if (e.target.id === 'gLoginBtn') {
+    const cid = ($('gCid')?.value || '').trim();
+    const csec = ($('gCsec')?.value || '').trim();
+    if (!cid) { G.err = '請先填入 Client ID'; return renderSettings(); }
+    G.busy = true; G.err = ''; renderSettings();
+    try {
+      const saved = await invoke('google_save_creds', { clientId: cid, clientSecret: csec });
+      if (saved) Object.assign(G, saved);
+      const st = await invoke('google_login');
+      if (st) Object.assign(G, st);
+      G.busy = false;
+      renderSettings();
+      syncGoogle(true);
+    } catch (err) {
+      G.busy = false;
+      G.err = String(err || '登入失敗');
+      renderSettings();
+    }
+    return;
+  }
+  if (e.target.id === 'gSyncBtn') { syncGoogle(true); return; }
+  if (e.target.id === 'gLogoutBtn') {
+    const st = await invoke('google_logout');
+    if (st) Object.assign(G, st);
+    G.events = []; G.tasks = []; G.err = '';
+    renderSettings();
   }
 });
 
@@ -576,11 +780,14 @@ listen('tray-open-settings', () => openSettings('general'));
 applyLook();
 render();
 setTimeout(() => fitBounds(true), 120);
+refreshGoogleStatus();
 
 setInterval(() => {
   if (P.running && pLeft() <= 0) pFinish(true);
   if (lastDone && Date.now() >= lastDone.until) lastDone = null;
+  checkEventReminders();
   render();
 }, 1000);
 setInterval(tickHover, 140);
 setInterval(tickFullscreen, 1500);
+setInterval(() => { if (G.connected) syncGoogle(false); }, 3 * 60e3);
