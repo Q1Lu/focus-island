@@ -31,6 +31,8 @@ const SVG_PATHS = {
   charging: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M11 9l-2 3h3l-2 3"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h8"/>',
+  appearance: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/>',
+  info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
   check: '<path d="M20 6L9 17l-5-5"/>',
   close: '<path d="M18 6L6 18M6 6l12 12"/>'
 };
@@ -150,7 +152,7 @@ async function syncGoogle(manual = false) {
   }
   G.syncing = false;
   render();
-  if (isSetting && setSec === 'integrations') renderSettings();
+  if (isSetting && (setSec === 'gcal' || setSec === 'gtasks')) renderSettings();
 }
 
 function nextUpcomingEvent() {
@@ -206,7 +208,7 @@ async function syncHabitify(manual = false) {
   }
   H.syncing = false;
   render();
-  if (isSetting && setSec === 'integrations') renderSettings();
+  if (isSetting && setSec === 'habitify') renderSettings();
 }
 
 function habitStepOf(it) {
@@ -437,7 +439,7 @@ function pgToday() {
     ? `<div class="is-undo-bar"><span class="grow is-ell">已完成「${esc(lastDone.text)}」</span><button class="is-undo-pill" data-is="undo">復原</button></div>`
     : '';
   const evBlock = !G.connected
-    ? `<button class="is-ev-btn" data-is="set" data-sec="integrations">${ic('cal', 'ic-sm')}<span>連接 Google 日曆</span></button>`
+    ? `<button class="is-ev-btn" data-is="set" data-sec="gcal">${ic('cal', 'ic-sm')}<span>連接 Google 日曆</span></button>`
     : ne
       ? `<div class="is-s is-ell" style="margin-top:6px;display:flex;align-items:center;gap:5px">${ic('cal', 'ic-sm')}<b>${esc(ne.start)}</b><span class="is-ell">${esc(ne.title)}</span></div>` +
         (ne.meet_url ? `<button class="is-ev-btn" data-is="openurl" data-url="${esc(ne.meet_url)}">${ic('video', 'ic-sm')}<span>加入會議</span></button>` : '')
@@ -525,7 +527,7 @@ function pgHabit() {
         ${ic('habit', 'ic-lg')}
         <b>Habitify 習慣串接</b>
         <div class="is-dim is-s">貼上 Habitify API Key 後，即可在動態島一鍵打卡、記錄數值，並讓番茄鐘專注時間自動寫回 Habitify。</div>
-        <button data-is="set" data-sec="integrations" class="is-pill-btn pri">連接 Habitify</button>
+        <button data-is="set" data-sec="habitify" class="is-pill-btn pri">連接 Habitify</button>
       </div>
     `);
     return;
@@ -559,7 +561,7 @@ function pgCal() {
         ${ic('cal', 'ic-lg')}
         <b>Google Calendar & Tasks</b>
         <div class="is-dim is-s">登入 Google 帳號後，自動同步今明兩天行程與 Google Tasks（登入一次永久有效）。</div>
-        <button data-is="set" data-sec="integrations" class="is-pill-btn pri">連接 Google 帳號</button>
+        <button data-is="set" data-sec="gcal" class="is-pill-btn pri">連接 Google 帳號</button>
       </div>
     `);
     return;
@@ -579,7 +581,7 @@ function pgCal() {
   const calCnt = Array.isArray(SET.calIds) ? SET.calIds.length : 1;
   const statusTxt = G.syncing ? '同步中…' : G.err ? G.err : `已勾選 ${calCnt} 個日曆・今明共 ${G.events.length} 筆`;
   isH('isCal', `
-    <div class="cal-top"><span class="grow is-ell">${esc(statusTxt)}</span><button data-is="set" data-sec="integrations" class="is-mini" title="選擇日曆">${ic('settings', 'ic-sm')}</button><button data-is="gsync" class="is-mini" title="重新整理">${ic('refresh', 'ic-sm')}</button></div>
+    <div class="cal-top"><span class="grow is-ell">${esc(statusTxt)}</span><button data-is="set" data-sec="gcal" class="is-mini" title="選擇日曆">${ic('settings', 'ic-sm')}</button><button data-is="gsync" class="is-mini" title="重新整理">${ic('refresh', 'ic-sm')}</button></div>
     <ul class="cal-list">${rows}</ul>
   `);
 }
@@ -590,29 +592,52 @@ async function openSettings(sec = 'general') {
   isSetting = true;
   setSec = sec;
   applyLook();
+  await invoke('set_always_on_top', { enabled: false }).catch(() => {});
   monitors = (await invoke('get_monitors')) || [];
   try { SET.autostart = !!(await invoke('get_autostart')); } catch {}
   try { const st = await invoke('google_status'); if (st) Object.assign(G, st); } catch {}
   if (G.connected && !G.calendars.length) syncGoogle(false);
   const m = pickMonitor();
-  const w = 600, h = 480;
+  const w = 620, h = 480;
   if (m) await invoke('set_island_bounds', { x: m.x + (m.width - w) / 2, y: m.y + (m.height - h) / 2, width: w, height: h });
   renderSettings();
 }
 
-function closeSettings() {
+async function closeSettings() {
   isSetting = false;
   applyLook();
+  await invoke('set_always_on_top', { enabled: true }).catch(() => {});
   render();
   fitBounds(true);
 }
 
+function googleAuthCardHtml() {
+  return `<div class="st-h">Google 帳號（Calendar 與 Tasks 共用）</div>
+    <div class="st-grp">
+      <div class="st-col">
+        <div class="st-sub">在 Google Cloud Console 啟用 <b>Calendar API</b> 與 <b>Tasks API</b>，建立一組「<b>桌面應用程式</b>」OAuth 憑證後貼上：</div>
+        <label class="is-s">Client ID<input id="gCid" class="st-in full" value="${esc(G.client_id)}" placeholder="xxxx.apps.googleusercontent.com"></label>
+        <label class="is-s">Client Secret${G.has_secret ? ' <span class="st-ok">（已儲存，留空不變）</span>' : ''}<input id="gCsec" type="password" class="st-in full" placeholder="GOCSPX-..."></label>
+        <div class="st-actions">
+          <button type="button" class="st-btn" id="gLoginBtn" ${G.busy ? 'disabled' : ''}>${G.busy ? '等待瀏覽器授權…' : G.connected ? '重新登入 Google' : '儲存並登入 Google'}</button>
+          ${G.connected ? '<button type="button" class="st-btn" id="gSyncBtn">立即同步</button><button type="button" class="st-btn danger" id="gLogoutBtn">中斷連線</button>' : ''}
+        </div>
+        ${G.connected ? `<div class="st-ok">已連線：${esc(G.email || 'Google 帳號')}（自動續期）</div>` : ''}
+        ${G.err ? `<div class="st-err">${esc(G.err)}</div>` : ''}
+      </div>
+    </div>`;
+}
+
 function renderSettings() {
   const navs = [
-    ['general', 'settings', '一般與外觀'],
+    ['general', 'settings', '一般'],
+    ['appearance', 'appearance', '外觀'],
     ['pomo', 'focus', '番茄鐘'],
-    ['integrations', 'link', '帳號與整合'],
-    ['about', 'keyboard', '快捷鍵與關於']
+    ['gcal', 'cal', 'Google 日曆'],
+    ['gtasks', 'tasks', 'Google Tasks'],
+    ['habitify', 'habit', 'Habitify'],
+    ['shortcuts', 'keyboard', '快捷鍵'],
+    ['about', 'info', '關於']
   ];
   $('isSetNav').innerHTML = navs.map(([k, icon, l]) =>
     `<button class="st-nav${k === setSec ? ' on' : ''}" data-snav="${k}">${ic(icon)}<span>${l}</span></button>`
@@ -620,7 +645,18 @@ function renderSettings() {
 
   let html = `<button class="st-close" id="stClose" title="關閉 (Esc)">${ic('close', 'ic-sm')}</button>`;
   if (setSec === 'general') {
-    html += `<h2>一般與外觀</h2>
+    html += `<h2>一般</h2>
+      <div class="st-h">系統行為</div>
+      <div class="st-grp">
+        <div class="st-row"><div class="grow">全螢幕自動隱藏<div class="st-sub">看影片、簡報或玩遊戲時自動收起</div></div><label class="st-sw"><input type="checkbox" data-chk="autoHideFullscreen" ${SET.autoHideFullscreen ? 'checked' : ''}><i></i></label></div>
+        <div class="st-row"><div class="grow">Windows 開機自動啟動</div><label class="st-sw"><input type="checkbox" data-chk="autostart" ${SET.autostart ? 'checked' : ''}><i></i></label></div>
+        <div class="st-row"><div class="grow">顯示螢幕</div><div class="st-seg">
+          <button data-s="screen" data-v="primary" class="${SET.screen === 'primary' ? 'on' : ''}">主螢幕</button>
+          <button data-s="screen" data-v="cursor" class="${SET.screen === 'cursor' ? 'on' : ''}">跟隨滑鼠</button>
+        </div></div>
+      </div>`;
+  } else if (setSec === 'appearance') {
+    html += `<h2>外觀</h2>
       <div class="st-h">動態島樣式</div>
       <div class="st-grp">
         <div class="st-row"><div class="grow">顯示位置樣式</div><div class="st-seg">
@@ -635,18 +671,9 @@ function renderSettings() {
           ${['100', '115', '130'].map(z => `<button data-s="size" data-v="${z}" class="${SET.size === z ? 'on' : ''}">${z}%</button>`).join('')}
         </div></div>
         <div class="st-row"><div class="grow">微透背景</div><label class="st-sw"><input type="checkbox" data-chk="glass" ${SET.glass ? 'checked' : ''}><i></i></label></div>
-      </div>
-      <div class="st-h">系統行為</div>
-      <div class="st-grp">
-        <div class="st-row"><div class="grow">全螢幕自動隱藏<div class="st-sub">看影片、簡報或玩遊戲時自動收起</div></div><label class="st-sw"><input type="checkbox" data-chk="autoHideFullscreen" ${SET.autoHideFullscreen ? 'checked' : ''}><i></i></label></div>
-        <div class="st-row"><div class="grow">Windows 開機自動啟動</div><label class="st-sw"><input type="checkbox" data-chk="autostart" ${SET.autostart ? 'checked' : ''}><i></i></label></div>
-        <div class="st-row"><div class="grow">顯示螢幕</div><div class="st-seg">
-          <button data-s="screen" data-v="primary" class="${SET.screen === 'primary' ? 'on' : ''}">主螢幕</button>
-          <button data-s="screen" data-v="cursor" class="${SET.screen === 'cursor' ? 'on' : ''}">跟隨滑鼠</button>
-        </div></div>
       </div>`;
   } else if (setSec === 'pomo') {
-    html += `<h2>番茄鐘設定</h2>
+    html += `<h2>番茄鐘</h2>
       <div class="st-grp">
         <div class="st-row"><div class="grow">專注時間（分鐘）</div><span class="st-num"><input type="number" min="1" max="120" data-num="focusMin" value="${SET.focusMin}"></span></div>
         <div class="st-row"><div class="grow">短休息（分鐘）</div><span class="st-num"><input type="number" min="1" max="60" data-num="shortMin" value="${SET.shortMin}"></span></div>
@@ -655,35 +682,36 @@ function renderSettings() {
         <div class="st-row"><div class="grow">時間到播放提示音</div><label class="st-sw"><input type="checkbox" data-chk="sound" ${SET.sound ? 'checked' : ''}><i></i></label></div>
         <div class="st-row"><div class="grow">專注完成自動記錄到 Google 日曆<div class="st-sub">需先連接 Google 帳號</div></div><label class="st-sw"><input type="checkbox" data-chk="logPomoToCal" ${SET.logPomoToCal ? 'checked' : ''}><i></i></label></div>
       </div>`;
-  } else if (setSec === 'integrations') {
+  } else if (setSec === 'gcal') {
     const calRows = G.connected ? (G.calendars.length ? G.calendars.map(c => {
       const on = Array.isArray(SET.calIds) ? SET.calIds.includes(c.id) : c.primary;
       return `<div class="st-row"><div class="grow is-ell">${esc(c.name)}${c.primary ? ' <span class="st-sub">（主要）</span>' : ''}</div><label class="st-sw"><input type="checkbox" data-cal="${esc(c.id)}" ${on ? 'checked' : ''}><i></i></label></div>`;
     }).join('') : '<div class="st-row"><span class="st-sub">尚無日曆資料，請按上方「立即同步」</span></div>') : '';
 
+    html += `<h2>Google 日曆</h2>
+      ${googleAuthCardHtml()}
+      ${G.connected ? `<div class="st-h">顯示的 Google 日曆（${G.calendars.length}）</div><div class="st-grp">${calRows}</div>` : ''}`;
+  } else if (setSec === 'gtasks') {
     const tlRows = G.connected ? (G.taskLists.length ? G.taskLists.map(l => {
       const on = !Array.isArray(SET.taskListIds) || SET.taskListIds.includes(l.id);
       return `<div class="st-row"><div class="grow is-ell">${esc(l.title)}</div><label class="st-sw"><input type="checkbox" data-tlist="${esc(l.id)}" ${on ? 'checked' : ''}><i></i></label></div>`;
-    }).join('') : '<div class="st-row"><span class="st-sub">尚無 Tasks 分類，請按上方「立即同步」</span></div>') : '';
+    }).join('') : '<div class="st-row"><span class="st-sub">尚無 Tasks 分類，請按「立即同步」</span></div>') : '';
 
-    html += `<h2>帳號與整合</h2>
-      <div class="st-h">Google Calendar & Tasks（桌面應用程式 OAuth）</div>
-      <div class="st-grp">
-        <div class="st-col">
-          <div class="st-sub">在 Google Cloud Console 啟用 <b>Calendar API</b> 與 <b>Tasks API</b>，建立一組「<b>桌面應用程式</b>」OAuth 憑證後貼上：</div>
-          <label class="is-s">Client ID<input id="gCid" class="st-in full" value="${esc(G.client_id)}" placeholder="xxxx.apps.googleusercontent.com"></label>
-          <label class="is-s">Client Secret${G.has_secret ? ' <span class="st-ok">（已儲存，留空不變）</span>' : ''}<input id="gCsec" type="password" class="st-in full" placeholder="GOCSPX-..."></label>
-          <div class="st-actions">
-            <button type="button" class="st-btn" id="gLoginBtn" ${G.busy ? 'disabled' : ''}>${G.busy ? '等待瀏覽器授權…' : G.connected ? '重新登入 Google' : '儲存並登入 Google'}</button>
-            ${G.connected ? '<button type="button" class="st-btn" id="gSyncBtn">立即同步</button><button type="button" class="st-btn danger" id="gLogoutBtn">中斷連線</button>' : ''}
+    html += `<h2>Google Tasks</h2>
+      ${!G.connected ? googleAuthCardHtml() : `
+        <div class="st-h">同步狀態</div>
+        <div class="st-grp">
+          <div class="st-row">
+            <div class="grow">已連線：${esc(G.email || 'Google 帳號')}</div>
+            <button type="button" class="st-btn" id="gSyncBtn">立即同步</button>
           </div>
-          ${G.connected ? `<div class="st-ok">已連線：${esc(G.email || 'Google 帳號')}（自動續期）</div>` : ''}
-          ${G.err ? `<div class="st-err">${esc(G.err)}</div>` : ''}
         </div>
-      </div>
-      ${G.connected ? `<div class="st-h">顯示的 Google 日曆（${G.calendars.length}）</div><div class="st-grp">${calRows}</div>` : ''}
-      ${G.connected ? `<div class="st-h">顯示的 Google Tasks 分類（${G.taskLists.length}）</div><div class="st-grp">${tlRows}</div>` : ''}
-      <div class="st-h">Habitify（API v2）</div>
+        <div class="st-h">顯示的 Google Tasks 分類（${G.taskLists.length}）</div>
+        <div class="st-grp">${tlRows}</div>
+      `}`;
+  } else if (setSec === 'habitify') {
+    html += `<h2>Habitify</h2>
+      <div class="st-h">Habitify API v2</div>
       <div class="st-grp">
         <div class="st-col">
           <div class="st-sub">在 Habitify App → <b>Settings → AI & MCP → API</b> 點「Generate new API Key」後貼上（僅存在本機）：</div>
@@ -696,18 +724,24 @@ function renderSettings() {
           ${H.err ? `<div class="st-err">${esc(H.err)}</div>` : ''}
         </div>
       </div>`;
-  } else {
-    html += `<h2>快捷鍵與關於</h2>
+  } else if (setSec === 'shortcuts') {
+    html += `<h2>快捷鍵</h2>
+      <div class="st-h">全域快捷鍵</div>
       <div class="st-grp">
         <div class="st-row"><div class="grow">開始／暫停番茄鐘</div><b>Alt + Shift + P</b></div>
         <div class="st-row"><div class="grow">展開／收合動態島</div><b>Alt + Shift + I</b></div>
-        <div class="st-row"><div class="grow">收合動態島／關閉設定</div><b>Esc</b></div>
       </div>
+      <div class="st-h">視窗內操作</div>
+      <div class="st-grp">
+        <div class="st-row"><div class="grow">收合動態島／關閉設定</div><b>Esc</b></div>
+      </div>`;
+  } else {
+    html += `<h2>關於</h2>
       <div class="st-h">版本與自動更新</div>
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.4.0</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.4.1</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>

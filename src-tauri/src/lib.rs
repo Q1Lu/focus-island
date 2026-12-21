@@ -103,6 +103,14 @@ fn set_window_visible(app: AppHandle, visible: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_always_on_top(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "main window not found".to_string())?;
+    win.set_always_on_top(enabled).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn is_fullscreen_active() -> bool {
     #[cfg(target_os = "windows")]
     {
@@ -262,6 +270,7 @@ pub fn run() {
             get_cursor_pos,
             set_island_bounds,
             set_window_visible,
+            set_always_on_top,
             is_fullscreen_active,
             get_autostart,
             set_autostart,
