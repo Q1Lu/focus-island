@@ -1,4 +1,5 @@
 mod google;
+mod habitify;
 
 use serde::Serialize;
 use tauri::{
@@ -276,7 +277,14 @@ pub fn run() {
             google::google_add_task,
             google::google_toggle_task,
             google::google_log_pomo,
-            google::open_external_url
+            google::open_external_url,
+            habitify::habitify_status,
+            habitify::habitify_save_key,
+            habitify::habitify_logout,
+            habitify::habitify_get_journal,
+            habitify::habitify_complete,
+            habitify::habitify_undo,
+            habitify::habitify_add_log
         ])
         .setup(|app| {
             setup_tray(app)?;

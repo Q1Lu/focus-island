@@ -173,6 +173,49 @@ function checkEventReminders() {
   }
 }
 
+/* ---------- Habitify 狀態 ---------- */
+const H = {
+  connected: false,
+  busy: false,
+  syncing: false,
+  err: '',
+  items: []
+};
+
+async function refreshHabitifyStatus() {
+  try {
+    const st = await invoke('habitify_status');
+    if (st) H.connected = !!st.connected;
+    if (H.connected) syncHabitify(false);
+  } catch {}
+}
+
+async function syncHabitify(manual = false) {
+  if (!H.connected || H.syncing) return;
+  H.syncing = true;
+  if (manual) H.err = '';
+  render();
+  try {
+    const list = await invoke('habitify_get_journal', { date: todayStr() });
+    if (Array.isArray(list)) H.items = list;
+    H.err = '';
+    if (manual) flash('Habitify 已同步', 2200);
+  } catch (e) {
+    H.err = String(e || 'Habitify 同步失敗');
+    if (manual) flash('Habitify 同步失敗', 3500);
+  }
+  H.syncing = false;
+  render();
+  if (isSetting && setSec === 'integrations') renderSettings();
+}
+
+function habitStepOf(it) {
+  const u = (it.unit || '').toLowerCase();
+  if (u === 'ml') return 250;
+  if (u === 'min' || u === 'mins' || u === 'minutes') return 10;
+  return 1;
+}
+
 /* ---------- 番茄鐘 ---------- */
 const PLABEL = { focus: '專注', short: '短休息', long: '長休息' };
 const P = Object.assign({
@@ -183,6 +226,9 @@ const P = Object.assign({
   remMs: 25 * 60e3,
   cycles: 0,
   todoId: '',
+  habitId: '',
+  habitUnit: '',
+  habitIsDuration: false,
   todoTitle: ''
 }, jget('fi_pomo', {}));
 let pomoLogs = jget('fi_pomo_logs', []);
@@ -262,10 +308,16 @@ function pFinish(auto = false) {
     const startMs = P.startAt || (endMs - min * 60e3);
     const title = taskTitle(P.todoId);
     if (spentMs >= 60e3 || auto) {
-      pomoLogs.push({ id: uid(), date: todayStr(), min, todoId: P.todoId, title, at: endMs });
+      pomoLogs.push({ id: uid(), date: todayStr(), min, todoId: P.todoId, habitId: P.habitId, title, at: endMs });
       savePomoLogs();
       if (G.connected && SET.logPomoToCal) {
         invoke('google_log_pomo', { title, startMs, endMs }).catch(() => {});
+      }
+      if (H.connected && P.habitId) {
+        const p = P.habitIsDuration
+          ? invoke('habitify_add_log', { habitId: P.habitId, value: min, unit: P.habitUnit || 'min', date: todayStr() })
+          : invoke('habitify_complete', { habitId: P.habitId, date: todayStr() });
+        p.then(() => syncHabitify(false)).catch(() => {});
       }
     }
     P.cycles += 1;
@@ -467,13 +519,36 @@ function pgFocus() {
 }
 
 function pgHabit() {
+  if (!H.connected) {
+    isH('isHab', `
+      <div class="is-connect-box">
+        ${ic('habit', 'ic-lg')}
+        <b>Habitify 習慣串接</b>
+        <div class="is-dim is-s">貼上 Habitify API Key 後，即可在動態島一鍵打卡、記錄數值，並讓番茄鐘專注時間自動寫回 Habitify。</div>
+        <button data-is="set" data-sec="integrations" class="is-pill-btn pri">連接 Habitify</button>
+      </div>
+    `);
+    return;
+  }
+  const doneCnt = H.items.filter(x => x.done).length;
+  const rows = H.items.map(it => {
+    const step = habitStepOf(it);
+    const showProg = it.target > 1 || it.is_duration;
+    const progTxt = showProg ? `${Math.round(it.current * 10) / 10}/${Math.round(it.target * 10) / 10}${it.unit ? ' ' + it.unit : ''}` : '';
+    return `<li>
+      <button data-is="htg" data-id="${esc(it.id)}" class="is-chk${it.done ? ' on' : ''}" title="${it.done ? '復原今日紀錄' : '標記完成'}">${it.done ? ic('check', 'ic-sm') : ''}</button>
+      <span class="grow is-ell${it.done ? ' hb-done' : ''}" title="${esc(it.name)}">${esc(it.name)}</span>
+      ${progTxt ? `<span class="is-dim is-s">${esc(progTxt)}</span>` : ''}
+      ${it.streak > 0 ? `<span class="cal-tag">${it.streak}d</span>` : ''}
+      ${!it.done && showProg ? `<button data-is="hadd" data-id="${esc(it.id)}" data-step="${step}" class="hb-step" title="記錄 +${step}${it.unit ? ' ' + it.unit : ''}">+${step}</button>` : ''}
+      ${!it.done ? `<button data-is="hpomo" data-id="${esc(it.id)}" class="is-mini" title="用番茄鐘做這項習慣">${ic('focus', 'ic-sm')}</button>` : ''}
+    </li>`;
+  }).join('') || '<li class="is-empty">今天沒有排程的習慣</li>';
+
+  const statusTxt = H.syncing ? '同步中…' : H.err ? H.err : `今日完成 ${doneCnt}/${H.items.length} 項`;
   isH('isHab', `
-    <div class="is-connect-box">
-      ${ic('habit', 'ic-lg')}
-      <b>Habitify 習慣串接</b>
-      <div class="is-dim is-s">Phase 4 串接 Habitify API v2 後，這裡會顯示今日習慣並支援一鍵打卡與數值加減。</div>
-      <button data-is="set" data-sec="integrations" class="is-pill-btn pri">前往整合設定</button>
-    </div>
+    <div class="cal-top"><span class="grow is-ell">${esc(statusTxt)}</span><button data-is="hsync" class="is-mini" title="重新整理 Habitify">${ic('refresh', 'ic-sm')}</button></div>
+    <ul class="cal-list">${rows}</ul>
   `);
 }
 
@@ -608,9 +683,18 @@ function renderSettings() {
       </div>
       ${G.connected ? `<div class="st-h">顯示的 Google 日曆（${G.calendars.length}）</div><div class="st-grp">${calRows}</div>` : ''}
       ${G.connected ? `<div class="st-h">顯示的 Google Tasks 分類（${G.taskLists.length}）</div><div class="st-grp">${tlRows}</div>` : ''}
-      <div class="st-h">Habitify（Phase 4）</div>
+      <div class="st-h">Habitify（API v2）</div>
       <div class="st-grp">
-        <div class="st-row"><div class="grow">Habitify API Key<div class="st-sub">在 Habitify App → Settings → AI & MCP → API 產生</div></div><span class="is-dim">下一步實作</span></div>
+        <div class="st-col">
+          <div class="st-sub">在 Habitify App → <b>Settings → AI & MCP → API</b> 點「Generate new API Key」後貼上（僅存在本機）：</div>
+          <label class="is-s">Habitify API Key${H.connected ? ' <span class="st-ok">（已儲存）</span>' : ''}<input id="hKeyIn" type="password" class="st-in full" placeholder="貼上 Habitify API Key…"></label>
+          <div class="st-actions">
+            <button type="button" class="st-btn" id="hSaveBtn" ${H.busy ? 'disabled' : ''}>${H.busy ? '驗證連線中…' : H.connected ? '更換並測試 Key' : '儲存並測試連線'}</button>
+            ${H.connected ? '<button type="button" class="st-btn" id="hSyncBtn">立即同步</button><button type="button" class="st-btn danger" id="hLogoutBtn">中斷連線</button>' : ''}
+          </div>
+          ${H.connected ? `<div class="st-ok">已連線（今日 ${H.items.length} 項習慣）</div>` : ''}
+          ${H.err ? `<div class="st-err">${esc(H.err)}</div>` : ''}
+        </div>
       </div>`;
   } else {
     html += `<h2>快捷鍵與關於</h2>
@@ -623,7 +707,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.3.0</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.4.0</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -797,12 +881,58 @@ $('island').addEventListener('click', async e => {
     }
     case 'pomo':
       P.todoId = id;
+      P.habitId = '';
+      P.habitUnit = '';
+      P.habitIsDuration = false;
       P.todoTitle = b.dataset.title || '';
       if (!P.running && P.mode !== 'focus') pSetMode('focus');
       savePomo();
       if (!P.running) pStartPause();
       curTab = 'focus'; jset('fi_tab', curTab);
       break;
+    case 'hsync': syncHabitify(true); return;
+    case 'htg': {
+      const it = H.items.find(x => x.id === id);
+      if (it) {
+        const wasDone = it.done;
+        it.done = !wasDone;
+        render();
+        const req = wasDone
+          ? invoke('habitify_undo', { habitId: id, date: todayStr() })
+          : invoke('habitify_complete', { habitId: id, date: todayStr() });
+        req.then(() => { flash(wasDone ? '已復原習慣紀錄' : `已完成「${it.name}」`, 2400); syncHabitify(false); })
+          .catch(err => { it.done = wasDone; flash('Habitify 更新失敗：' + err, 3500); render(); });
+      }
+      return;
+    }
+    case 'hadd': {
+      const it = H.items.find(x => x.id === id);
+      const step = +b.dataset.step || 1;
+      if (it) {
+        it.current = (it.current || 0) + step;
+        if (it.current >= it.target) it.done = true;
+        render();
+        invoke('habitify_add_log', { habitId: id, value: step, unit: it.unit || null, date: todayStr() })
+          .then(() => { flash(`已記錄「${it.name}」+${step}${it.unit ? ' ' + it.unit : ''}`, 2400); syncHabitify(false); })
+          .catch(err => { flash('Habitify 記錄失敗：' + err, 3500); syncHabitify(false); });
+      }
+      return;
+    }
+    case 'hpomo': {
+      const it = H.items.find(x => x.id === id);
+      if (it) {
+        P.todoId = '';
+        P.habitId = it.id;
+        P.habitUnit = it.unit || '';
+        P.habitIsDuration = !!it.is_duration;
+        P.todoTitle = it.name;
+        if (!P.running && P.mode !== 'focus') pSetMode('focus');
+        savePomo();
+        if (!P.running) pStartPause();
+        curTab = 'focus'; jset('fi_tab', curTab);
+      }
+      break;
+    }
   }
   render();
 });
@@ -856,6 +986,31 @@ $('isSet').addEventListener('click', async e => {
     const st = await invoke('google_logout');
     if (st) Object.assign(G, st);
     G.calendars = []; G.events = []; G.taskLists = []; G.tasks = []; G.err = '';
+    renderSettings();
+    return;
+  }
+  if (e.target.id === 'hSaveBtn') {
+    const key = ($('hKeyIn')?.value || '').trim();
+    if (!key) { H.err = '請先貼上 Habitify API Key'; return renderSettings(); }
+    H.busy = true; H.err = ''; renderSettings();
+    try {
+      const st = await invoke('habitify_save_key', { apiKey: key });
+      if (st) H.connected = !!st.connected;
+      H.busy = false;
+      renderSettings();
+      syncHabitify(true);
+    } catch (err) {
+      H.busy = false;
+      H.err = String(err || '驗證失敗');
+      renderSettings();
+    }
+    return;
+  }
+  if (e.target.id === 'hSyncBtn') { syncHabitify(true); return; }
+  if (e.target.id === 'hLogoutBtn') {
+    const st = await invoke('habitify_logout');
+    if (st) H.connected = !!st.connected;
+    H.items = []; H.err = '';
     renderSettings();
     return;
   }
@@ -953,6 +1108,7 @@ applyLook();
 render();
 setTimeout(() => fitBounds(true), 120);
 refreshGoogleStatus();
+refreshHabitifyStatus();
 setTimeout(() => checkUpdate(false), 8000);
 
 setInterval(() => {
@@ -963,5 +1119,8 @@ setInterval(() => {
 }, 1000);
 setInterval(tickHover, 140);
 setInterval(tickFullscreen, 1500);
-setInterval(() => { if (G.connected) syncGoogle(false); }, 3 * 60e3);
+setInterval(() => {
+  if (G.connected) syncGoogle(false);
+  if (H.connected) syncHabitify(false);
+}, 3 * 60e3);
 setInterval(() => checkUpdate(false), 6 * 60 * 60e3);
