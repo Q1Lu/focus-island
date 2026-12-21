@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Focus Island</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 動態島主體 -->
+  <div id="island">
+    <div class="is-pill" id="isPill"></div>
+    <div class="is-card" id="isCard">
+      <div class="is-head">
+        <b id="isTitle"></b>
+        <span class="is-headr" id="isHeadR"></span>
+      </div>
+      <div class="is-stage">
+        <button class="is-arrow l" data-is="prev" title="上一頁">‹</button>
+
+        <!-- ☀️ 今天 -->
+        <div class="is-pane" data-pane="today">
+          <div class="is-col l" id="isTdL"></div>
+          <div class="is-col r">
+            <ul class="is-list" id="isTodo"></ul>
+            <form id="isAdd">
+              <input id="isAddText" class="is-in" placeholder="＋ 新增今天待辦（Enter）" autocomplete="off">
+            </form>
+          </div>
+        </div>
+
+        <!-- 🍅 專注（番茄鐘） -->
+        <div class="is-pane" data-pane="focus">
+          <div class="is-col l" id="isFcL"></div>
+          <div class="is-col r" id="isFcR"></div>
+        </div>
+
+        <!-- 🏃 習慣（Habitify） -->
+        <div class="is-pane col" data-pane="habit" id="isHab"></div>
+
+        <!-- 📅 行程（Google Calendar） -->
+        <div class="is-pane col" data-pane="cal" id="isCal"></div>
+
+        <button class="is-arrow r" data-is="next" title="下一頁">›</button>
+      </div>
+      <div class="is-dock" id="isDock"></div>
+    </div>
+  </div>
+
+  <!-- 設定視窗 -->
+  <div id="isSet">
+    <nav id="isSetNav"></nav>
+    <main id="isSetMain"></main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+[package]
+name = "focus-island"
+version = "0.1.0"
+description = "Windows Dynamic Island for Pomodoro, Google Calendar, Google Tasks, and Habitify"
+authors = ["Q1Lu"]
+edition = "2021"
+
+[lib]
+name = "focus_island_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-notification = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-autostart = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_Shell", "Win32_Foundation"] }
