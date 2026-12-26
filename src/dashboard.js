@@ -100,43 +100,6 @@
     學習: { limit: 2200, color: '#34d399' }
   };
 
-  function seedExpenses() {
-    const samples = {
-      餐飲: [['早餐三明治', 75], ['健康便當', 135], ['晚餐拉麵', 220], ['拿鐵咖啡', 85]],
-      交通: [['捷運通勤', 45], ['加油', 160]],
-      購物: [['日用品補貨', 320], ['桌面小物', 580]],
-      娛樂: [['電影票', 340], ['串流訂閱', 270]],
-      學習: [['技術書籍', 480], ['線上課程', 690]]
-    };
-    const out = [];
-    const curYm = T0.slice(0, 7);
-    const prevStart = ymd(new Date(+curYm.slice(0, 4), +curYm.slice(5, 7) - 2, 1));
-    for (let s = prevStart; s <= T0; s = addDays(s, 1)) {
-      for (const [cat, prob] of [['餐飲', 0.92], ['餐飲', 0.55], ['交通', 0.4], ['購物', 0.14], ['娛樂', 0.1], ['學習', 0.08]]) {
-        const key = `${s}-${cat}-${prob}`;
-        if (rnd(key) < prob) {
-          const pool = samples[cat];
-          const pick = pool[Math.floor(rnd(key + 'x') * pool.length)];
-          out.push({ id: uid() + key.slice(-4), date: s, cat, note: pick[0], amt: pick[1] });
-        }
-      }
-    }
-    return out;
-  }
-
-  const DEFAULT_BILLS = [
-    { id: 'b1', name: '房租 / 住宿', dueDay: 5, amt: 8500, paid: true },
-    { id: 'b2', name: '手機與網路費', dueDay: 15, amt: 699, paid: true },
-    { id: 'b3', name: '健身房月費', dueDay: 22, amt: 1088, paid: false },
-    { id: 'b4', name: '雲端與 AI 訂閱', dueDay: 28, amt: 650, paid: false }
-  ];
-
-  const DEFAULT_GOALS = [
-    { id: 'g1', name: '日本自由行基金', saved: 18500, target: 45000, perMonth: 4000, color: '#60a5fa' },
-    { id: 'g2', name: '升級工作站螢幕', saved: 9200, target: 16000, perMonth: 2500, color: '#a78bfa' },
-    { id: 'g3', name: '緊急預備金', saved: 42000, target: 100000, perMonth: 5000, color: '#34d399' }
-  ];
-
   const DEFAULT_PROJECTS = [
     {
       id: 'p1', name: 'Focus Island 個人生活系統', color: '#7c6df7',
@@ -152,51 +115,28 @@
         { id: 'pt4', name: '整理設計系統與元件庫', startOffset: -3, dur: 5, done: true },
         { id: 'pt5', name: '完成專題簡報與 Demo 影片', startOffset: 1, dur: 5, done: false }
       ]
-    },
-    {
-      id: 'p3', name: '健康與體態計畫', color: '#fb923c',
-      tasks: [
-        { id: 'pt6', name: '每週 3 次重訓 + 有氧課表', startOffset: -4, dur: 12, done: false }
-      ]
     }
   ];
 
-  const DEFAULT_LIFE = {
-    wheel: [
-      { id: 'health', label: '健康體能', score: 7 },
-      { id: 'career', label: '學業事業', score: 8 },
-      { id: 'finance', label: '財務規劃', score: 6 },
-      { id: 'social', label: '人際關係', score: 7 },
-      { id: 'growth', label: '個人成長', score: 8 },
-      { id: 'mind', label: '心靈放鬆', score: 6 }
-    ],
-    mindmap: [
-      { id: 'm1', title: '事業與技能', color: '#7c6df7', items: [{ id: 'mi1', text: '打造專屬個人系統 App', done: true }, { id: 'mi2', text: '累積 300 小時深度專注', done: false }] },
-      { id: 'm2', title: '健康與運動', color: '#fb923c', items: [{ id: 'mi3', text: '每週規律運動 3 次', done: false }, { id: 'mi4', text: '每天喝水 2000ml', done: false }] },
-      { id: 'm3', title: '財務自由度', color: '#34d399', items: [{ id: 'mi5', text: '維持每月記帳與安全花費', done: true }, { id: 'mi6', text: '存滿緊急預備金目標', done: false }] },
-      { id: 'm4', title: '生活與旅行', color: '#38bdf8', items: [{ id: 'mi7', text: '完成一趟日本自由行', done: false }, { id: 'mi8', text: '每月讀完 2 本好書', done: false }] }
-    ]
-  };
-
-  const DB = jget('fi_dash_v1', null) || (() => {
+  const DB = jget('fi_dash_v2', null) || (() => {
+    const prev = jget('fi_dash_v1', null);
     const init = {
-      theme: 'dark',
-      accent: 'indigo',
-      habits: DEFAULT_HABITS,
-      habitLogs: seedHabitLogs(DEFAULT_HABITS),
+      theme: prev?.theme || 'dark',
+      accent: prev?.accent || 'indigo',
+      habits: prev?.habits || DEFAULT_HABITS,
+      habitLogs: prev?.habitLogs || seedHabitLogs(DEFAULT_HABITS),
       budgets: DEFAULT_BUDGETS,
-      expenses: seedExpenses(),
-      bills: DEFAULT_BILLS,
-      goals: DEFAULT_GOALS,
+      expenses: [],
+      bills: [],
+      goals: [],
       projects: DEFAULT_PROJECTS,
-      life: DEFAULT_LIFE,
-      sleep: { [T0]: 7.5 },
-      journal: { [T0]: '' }
+      sleep: prev?.sleep || { [T0]: 7.5 },
+      journal: prev?.journal || { [T0]: '' }
     };
-    jset('fi_dash_v1', init);
+    jset('fi_dash_v2', init);
     return init;
   })();
-  const saveDB = () => jset('fi_dash_v1', DB);
+  const saveDB = () => jset('fi_dash_v2', DB);
 
   /* ---------- Shared State with Dynamic Island (Pomodoro, Tasks, Google) ---------- */
   let P = Object.assign({ mode: 'focus', running: false, endAt: 0, startAt: 0, remMs: 25 * 60e3, cycles: 0, todoId: '', todoTitle: '' }, jget('fi_pomo', {}));
@@ -1057,118 +997,60 @@
       <!-- Bills + Savings Goals Simulator (Money Planner) -->
       <div class="grid g-2">
         <section class="card">
-          <div class="card-head"><h2>固定帳單（點擊打勾已繳）</h2></div>
+          <div class="card-head">
+            <h2>固定帳單（點擊打勾已繳）</h2>
+            <button class="btn-sec" style="height:26px;font-size:11.5px" data-act="modal" data-id="bill">${ic('plus', 'ic-sm')}新增帳單</button>
+          </div>
           <ul>
             ${DB.bills.map(b => `<li class="list-row">
               <button class="chk-btn${b.paid ? ' done' : ''}" data-act="bill" data-id="${b.id}">${b.paid ? ic('check', 'ic-sm') : ''}</button>
               <div class="sp"><div class="${b.paid ? 'done-txt' : ''}" style="font-weight:600">${esc(b.name)}</div><div class="xs dim">每月 ${b.dueDay} 日</div></div>
               <b class="num">${moneyFmt(b.amt)}</b>
-            </li>`).join('')}
+              <button class="btn-sec" style="height:26px;padding:0 7px" data-act="delBill" data-id="${b.id}" title="刪除">${ic('trash', 'ic-sm')}</button>
+            </li>`).join('') || '<li class="dim sm">尚未新增固定帳單，點右上角「＋新增帳單」建立</li>'}
           </ul>
         </section>
 
         <section class="card">
-          <div class="card-head"><h2>存錢目標加速模擬</h2><span class="xs good num">每月多存 +${moneyFmt(UI.goalExtra)}</span></div>
-          <input class="range-in" type="range" min="0" max="6000" step="500" value="${UI.goalExtra}" data-range="goalExtra" style="margin-bottom:12px">
-          <div class="grid" style="gap:12px">
-            ${DB.goals.map(g => {
-              const left = Math.max(0, g.target - g.saved);
-              const baseMo = Math.ceil(left / Math.max(1, g.perMonth));
-              const fastMo = Math.ceil(left / Math.max(1, g.perMonth + UI.goalExtra));
-              const savedMo = Math.max(0, baseMo - fastMo);
-              const pct = Math.min(100, Math.round((g.saved / g.target) * 100));
-              return `<div>
-                <div class="row" style="margin-bottom:4px">
-                  <b>${esc(g.name)}</b><span class="sp"></span>
-                  <span class="xs ${savedMo > 0 ? 'good' : 'dim'} num">${savedMo > 0 ? `提早 ${savedMo} 個月達標` : `約 ${baseMo} 個月達標`}</span>
-                </div>
-                <div class="bar" style="--c:${g.color}"><i style="width:${pct}%"></i></div>
-                <div class="row xs dim num" style="margin-top:4px"><span>${moneyFmt(g.saved)} / ${moneyFmt(g.target)} (${pct}%)</span><span class="sp"></span><button class="btn-sec" style="height:22px;font-size:11px;padding:0 8px" data-act="addGoal" data-id="${g.id}">+存 $1,000</button></div>
-              </div>`;
-            }).join('')}
+          <div class="card-head">
+            <h2>存錢目標加速模擬</h2>
+            <button class="btn-sec" style="height:26px;font-size:11.5px" data-act="modal" data-id="goal">${ic('plus', 'ic-sm')}新增目標</button>
           </div>
+          ${DB.goals.length ? `
+            <div class="row xs good num" style="margin-bottom:6px"><span>模擬每月多存</span><span class="sp"></span><b>+${moneyFmt(UI.goalExtra)}</b></div>
+            <input class="range-in" type="range" min="0" max="6000" step="500" value="${UI.goalExtra}" data-range="goalExtra" style="margin-bottom:12px">
+            <div class="grid" style="gap:12px">
+              ${DB.goals.map(g => {
+                const left = Math.max(0, g.target - g.saved);
+                const baseMo = Math.ceil(left / Math.max(1, g.perMonth));
+                const fastMo = Math.ceil(left / Math.max(1, g.perMonth + UI.goalExtra));
+                const savedMo = Math.max(0, baseMo - fastMo);
+                const pct = Math.min(100, Math.round((g.saved / Math.max(1, g.target)) * 100));
+                return `<div>
+                  <div class="row" style="margin-bottom:4px">
+                    <b>${esc(g.name)}</b><span class="sp"></span>
+                    <span class="xs ${savedMo > 0 ? 'good' : 'dim'} num">${savedMo > 0 ? `提早 ${savedMo} 個月達標` : `約 ${baseMo} 個月達標`}</span>
+                  </div>
+                  <div class="bar" style="--c:${g.color}"><i style="width:${pct}%"></i></div>
+                  <div class="row xs dim num" style="margin-top:4px"><span>${moneyFmt(g.saved)} / ${moneyFmt(g.target)} (${pct}%)</span><span class="sp"></span><button class="btn-sec" style="height:22px;font-size:11px;padding:0 8px" data-act="addGoal" data-id="${g.id}">+存 $1,000</button><button class="btn-sec" style="height:22px;padding:0 6px" data-act="delGoal" data-id="${g.id}" title="刪除">${ic('trash', 'ic-sm')}</button></div>
+                </div>`;
+              }).join('')}
+            </div>
+          ` : '<div class="dim sm">尚未新增存錢目標，點右上角「＋新增目標」建立</div>'}
         </section>
       </div>
     `;
   }
 
-  /* ---------- View 6: Life Wheel Radar & Annual Mind Map (Not Another Planner) ---------- */
+  /* ---------- View 6: Life & Goals (Temporarily cleared for redesign) ---------- */
   function viewLife() {
-    const wheel = DB.life.wheel;
-    const cx = 145, cy = 145, R = 102;
-    const pt = (i, val) => {
-      const a = (Math.PI * 2 * i) / wheel.length - Math.PI / 2;
-      const r = (val / 10) * R;
-      return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
-    };
-    const poly = val => wheel.map((_, i) => pt(i, val).map(n => n.toFixed(1)).join(',')).join(' ');
-    const dataPoly = wheel.map((w, i) => pt(i, w.score).map(n => n.toFixed(1)).join(',')).join(' ');
-    const avg = (wheel.reduce((s, w) => s + w.score, 0) / wheel.length).toFixed(1);
-
-    const radarSvg = `<svg class="radar-svg" viewBox="0 0 290 290">
-      ${[2, 4, 6, 8, 10].map(v => `<polygon points="${poly(v)}" fill="none" stroke="var(--line-strong)" stroke-width="1"/>`).join('')}
-      ${wheel.map((w, i) => {
-        const [x, y] = pt(i, 10);
-        const [lx, ly] = pt(i, 12.1);
-        return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line)"/>
-                <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" fill="var(--dim)" font-size="11.5" font-weight="600">${w.label}</text>`;
-      }).join('')}
-      <polygon points="${dataPoly}" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2.5"/>
-      ${wheel.map((w, i) => {
-        const [x, y] = pt(i, w.score);
-        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="var(--accent)"/>`;
-      }).join('')}
-    </svg>`;
-
     return `
       <div class="page-head">
         <div>
-          <h1>人生平衡與年度目標</h1>
-          <p>Not Another Planner 風格 Life Wheel 雷達圖與年度目標拆解</p>
+          <h1>人生平衡與目標</h1>
+          <p>此頁面已清空，待後續一起討論並重新設計內容</p>
         </div>
-        <span class="g-badge live num">綜合平衡分數 ${avg} / 10</span>
       </div>
-
-      <div class="grid g-2" style="margin-bottom:16px">
-        <section class="card radar-wrap">
-          <div class="card-head" style="width:100%"><h2>Life Wheel 生活平衡雷達圖</h2></div>
-          ${radarSvg}
-        </section>
-
-        <section class="card">
-          <div class="card-head"><h2>調整各維度分數（即時更新雷達圖）</h2></div>
-          ${wheel.map(w => `
-            <div class="slider-row">
-              <b class="sm">${w.label}</b>
-              <input type="range" min="1" max="10" step="1" value="${w.score}" data-wheel="${w.id}">
-              <b class="num" style="text-align:right;color:var(--accent)">${w.score}</b>
-            </div>
-          `).join('')}
-        </section>
-      </div>
-
-      <section class="card">
-        <div class="card-head">
-          <h2>${new Date().getFullYear()} 年度核心目標樹</h2>
-          <span class="xs dim">點擊勾選進度，或直接輸入新增子目標</span>
-        </div>
-        <div class="mindmap-grid">
-          ${DB.life.mindmap.map(node => `
-            <div class="mm-node" style="--c:${node.color}">
-              <span class="mm-pill">${esc(node.title)}</span>
-              <ul>
-                ${node.items.map(it => `<li class="list-row" style="padding:7px 0">
-                  <button class="chk-btn${it.done ? ' done' : ''}" data-act="mmToggle" data-id="${node.id}|${it.id}">${it.done ? ic('check', 'ic-sm') : ''}</button>
-                  <span class="sm${it.done ? ' done-txt' : ''}">${esc(it.text)}</span>
-                </li>`).join('')}
-              </ul>
-              <form class="row" data-mmadd="${node.id}">
-                <input class="journal-in" style="padding:6px 9px;font-size:12px" placeholder="＋ 新增子目標（Enter）">
-              </form>
-            </div>
-          `).join('')}
-        </div>
-      </section>
     `;
   }
 
@@ -1206,6 +1088,31 @@
           </div>
           <label class="field">日期<input name="date" type="date" value="${UI.moneyDay || todayStr()}"></label>
           <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">儲存記帳</button></div>
+        </form>
+      `;
+    } else if (type === 'bill') {
+      card.innerHTML = `
+        <h2 style="font-size:17px">新增固定帳單</h2>
+        <form id="modalForm" data-mtype="bill" class="grid">
+          <label class="field">帳單名稱<input name="name" required placeholder="例如：房租 / 手機費"></label>
+          <div class="grid g-2">
+            <label class="field">金額<input name="amt" type="number" min="1" required placeholder="1000"></label>
+            <label class="field">每月繳費日<input name="dueDay" type="number" min="1" max="31" value="15" required></label>
+          </div>
+          <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">新增帳單</button></div>
+        </form>
+      `;
+    } else if (type === 'goal') {
+      card.innerHTML = `
+        <h2 style="font-size:17px">新增存錢目標</h2>
+        <form id="modalForm" data-mtype="goal" class="grid">
+          <label class="field">目標名稱<input name="name" required placeholder="例如：日本旅行基金"></label>
+          <div class="grid g-2">
+            <label class="field">目標金額<input name="target" type="number" min="1" required placeholder="30000"></label>
+            <label class="field">目前已存<input name="saved" type="number" min="0" value="0"></label>
+          </div>
+          <label class="field">每月預計存入<input name="perMonth" type="number" min="1" value="3000" required></label>
+          <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">建立目標</button></div>
         </form>
       `;
     } else if (type === 'project') {
@@ -1341,16 +1248,21 @@
         if (b) { b.paid = !b.paid; saveDB(); render(); }
         break;
       }
+      case 'delBill': {
+        DB.bills = DB.bills.filter(x => x.id !== id);
+        saveDB();
+        render();
+        break;
+      }
       case 'addGoal': {
         const g = DB.goals.find(x => x.id === id);
         if (g) { g.saved = Math.min(g.target, g.saved + 1000); saveDB(); showToast(`已為「${g.name}」存入 $1,000`); render(); }
         break;
       }
-      case 'mmToggle': {
-        const [nid, iid] = id.split('|');
-        const n = DB.life.mindmap.find(x => x.id === nid);
-        const it = n?.items.find(x => x.id === iid);
-        if (it) { it.done = !it.done; saveDB(); render(); }
+      case 'delGoal': {
+        DB.goals = DB.goals.filter(x => x.id !== id);
+        saveDB();
+        render();
         break;
       }
     }
@@ -1452,6 +1364,28 @@
         });
         saveDB();
         showToast('已記錄花費');
+      } else if (type === 'bill') {
+        DB.bills.push({
+          id: uid(),
+          name: String(fd.get('name')).trim(),
+          amt: Math.max(1, +fd.get('amt') || 0),
+          dueDay: Math.max(1, Math.min(31, +fd.get('dueDay') || 15)),
+          paid: false
+        });
+        saveDB();
+        showToast('已新增固定帳單');
+      } else if (type === 'goal') {
+        const colors = ['#60a5fa', '#a78bfa', '#34d399', '#fb923c', '#f472b6'];
+        DB.goals.push({
+          id: uid(),
+          name: String(fd.get('name')).trim(),
+          target: Math.max(1, +fd.get('target') || 10000),
+          saved: Math.max(0, +fd.get('saved') || 0),
+          perMonth: Math.max(1, +fd.get('perMonth') || 1000),
+          color: colors[DB.goals.length % colors.length]
+        });
+        saveDB();
+        showToast('已建立存錢目標');
       } else if (type === 'project') {
         const p = DB.projects.find(x => x.id === fd.get('pid'));
         if (p) {
@@ -1518,6 +1452,17 @@
       savePomo();
       savePomoLogs();
       showToast('專注時間到！已記錄 25 分鐘');
+      invoke('show_notification', {
+        payload: {
+          id: uid(),
+          title: P.todoTitle ? `專注完成：${P.todoTitle}` : '專注時間到',
+          body: '已完成 25 分鐘專注，起來休息一下吧',
+          time_label: '',
+          kind: 'pomo',
+          task_id: null,
+          list_id: null
+        }
+      }).catch(() => {});
     }
     renderSidebarPomo();
     updateTopStatus();

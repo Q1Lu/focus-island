@@ -1,6 +1,6 @@
 [package]
 name = "focus-island"
-version = "0.5.0"
+version = "0.5.1"
 description = "Windows Dynamic Island and Personal Life Dashboard for Pomodoro, Google Calendar, and Google Tasks"
 authors = ["Q1Lu"]
 edition = "2021"

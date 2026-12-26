@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Focus Island 提醒</title>
+  <link rel="stylesheet" href="notify.css">
+</head>
+<body>
+  <div class="nf-card" id="nfCard">
+    <div class="nf-top">
+      <div class="nf-time-wrap">
+        <svg class="nf-ic accent" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+        <span class="nf-time" id="nfTime">今天</span>
+        <span class="nf-queue" id="nfQueue" hidden></span>
+      </div>
+      <button class="nf-x" id="btnClose" title="關閉提醒" aria-label="關閉提醒">
+        <svg class="nf-ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="nf-body">
+      <div class="nf-title-row">
+        <span class="nf-badge-ic" id="nfKindIcon"></span>
+        <div class="nf-title" id="nfTitle">提醒</div>
+      </div>
+      <div class="nf-sub" id="nfSub"></div>
+    </div>
+
+    <div class="nf-actions">
+      <button class="nf-btn pri" id="btnDone">完成</button>
+      <button class="nf-btn sec" id="btnSnooze">稍後提醒</button>
+    </div>
+  </div>
+  <script src="notify.js"></script>
+</body>
+</html>

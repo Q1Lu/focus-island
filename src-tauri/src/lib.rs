@@ -68,6 +68,54 @@ fn open_island(app: AppHandle) -> Result<(), String> {
     switch_to_island(&app)
 }
 
+#[derive(Serialize, serde::Deserialize, Clone)]
+struct NotificationPayload {
+    id: String,
+    title: String,
+    body: String,
+    time_label: String,
+    kind: String,
+    task_id: Option<String>,
+    list_id: Option<String>,
+}
+
+#[tauri::command]
+fn show_notification(app: AppHandle, payload: NotificationPayload) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("notify") {
+        let w = 368.0_f64;
+        let h = 182.0_f64;
+        if let Ok(Some(m)) = win.primary_monitor() {
+            let sf = m.scale_factor();
+            let mx = m.position().x as f64 / sf;
+            let my = m.position().y as f64 / sf;
+            let mw = m.size().width as f64 / sf;
+            let mh = m.size().height as f64 / sf;
+            let x = mx + mw - w - 16.0;
+            let y = my + mh - h - 58.0;
+            let _ = win.set_size(LogicalSize::new(w, h));
+            let _ = win.set_position(LogicalPosition::new(x, y));
+        }
+        win.show().map_err(|e| e.to_string())?;
+        let _ = win.set_always_on_top(true);
+    }
+    let _ = app.emit("notify-push", payload);
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_notification(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("notify") {
+        win.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn notify_done_event(app: AppHandle, task_id: String, list_id: String) -> Result<(), String> {
+    let _ = app.emit("notify-task-done", serde_json::json!({ "taskId": task_id, "listId": list_id }));
+    Ok(())
+}
+
 #[tauri::command]
 fn is_dashboard_open() -> bool {
     DASHBOARD_OPEN.load(Ordering::SeqCst)
@@ -358,6 +406,9 @@ pub fn run() {
             open_dashboard,
             open_island,
             is_dashboard_open,
+            show_notification,
+            hide_notification,
+            notify_done_event,
             get_monitors,
             get_cursor_pos,
             set_island_bounds,

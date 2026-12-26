@@ -226,7 +226,10 @@ function checkEventReminders() {
     if (diff > 0 && diff <= 10 * 60e3 && !remindedEvents.has(key)) {
       remindedEvents.add(key);
       const mins = Math.max(1, Math.round(diff / 60e3));
-      sysNotify('行程即將開始', `${ev.start} ${ev.title}（${mins} 分鐘後）`);
+      sysNotify(ev.title, `${ev.start} 行程將在 ${mins} 分鐘後開始`, {
+        kind: 'cal',
+        timeLabel: `今天, ${ev.start}`
+      });
     }
   }
 }
@@ -240,7 +243,12 @@ function checkTaskReminders() {
     const key = `${t.id}|${t.dl}`;
     if (diff <= 0 && diff > -60e3 && !remindedTasks.has(key)) {
       remindedTasks.add(key);
-      sysNotify('待辦時間到', `${t.dueTime} ${t.text}`);
+      sysNotify(t.text, `預定時間 ${t.dueTime}`, {
+        kind: 'task',
+        timeLabel: `今天, ${t.dueTime}`,
+        taskId: t.id,
+        listId: t.listId || ''
+      });
     }
   }
 }
@@ -302,16 +310,29 @@ function beep() {
   } catch {}
 }
 
-async function sysNotify(title, body) {
+function formatNotifyTime() {
+  const d = new Date();
+  const h = d.getHours();
+  const period = h < 12 ? '上午' : '下午';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `今天, ${period} ${h12}:${pad(d.getMinutes())}`;
+}
+
+async function sysNotify(title, body, opts = {}) {
   flash(`${title} ${body}`);
   beep();
   try {
-    const N = T?.notification;
-    if (N) {
-      let granted = await N.isPermissionGranted();
-      if (!granted) granted = (await N.requestPermission()) === 'granted';
-      if (granted) N.sendNotification({ title, body });
-    }
+    await invoke('show_notification', {
+      payload: {
+        id: uid(),
+        title,
+        body,
+        time_label: opts.timeLabel || formatNotifyTime(),
+        kind: opts.kind || 'task',
+        task_id: opts.taskId || null,
+        list_id: opts.listId || null
+      }
+    });
   } catch {}
 }
 
@@ -358,11 +379,11 @@ function pFinish(auto = false) {
     P.cycles += 1;
     const next = P.cycles % SET.every === 0 ? 'long' : 'short';
     pSetMode(next);
-    if (auto) sysNotify('專注時間到', `已完成 ${min} 分鐘，起來休息一下吧`);
+    if (auto) sysNotify('專注時間到', `已完成 ${min} 分鐘，起來休息一下吧`, { kind: 'pomo' });
     else flash(`已記錄 ${min} 分鐘專注`);
   } else {
     pSetMode('focus');
-    if (auto) sysNotify('休息結束', '準備好進入下一輪專注了嗎？');
+    if (auto) sysNotify('休息結束', '準備好進入下一輪專注了嗎？', { kind: 'pomo' });
   }
   render();
 }
@@ -782,6 +803,7 @@ function renderSettings() {
       </div>
       <div class="st-h">應用程式</div>
       <div class="st-grp">
+        <div class="st-row"><div class="grow">獨立提醒視窗<div class="st-sub">右下角常駐彈窗，按下按鈕前不會自動消失</div></div><button type="button" class="st-btn" id="testNotifyBtn">測試提醒</button></div>
         <div class="st-row"><div class="grow">終止 Focus Island<div class="st-sub">完全關閉動態島與背景常駐程式</div></div><button type="button" class="st-btn danger" data-quit="1">結束程式</button></div>
       </div>`;
   } else if (setSec === 'appearance') {
@@ -861,7 +883,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.5.0</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.5.1</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -1204,6 +1226,10 @@ $('isSet').addEventListener('click', async e => {
     renderSettings();
     return;
   }
+  if (e.target.id === 'testNotifyBtn') {
+    sysNotify('測試提醒視窗', '在你按下「完成」或「稍後提醒」之前，我都不會消失！', { kind: 'task' });
+    return;
+  }
   if (e.target.id === 'updCheckBtn') { checkUpdate(true); return; }
   if (e.target.id === 'updInstallBtn') { doInstallUpdate(); return; }
 });
@@ -1300,6 +1326,27 @@ listen('shortcut-pomo-toggle', () => pStartPause());
 listen('tray-island-toggle', () => { if (isSetting) closeSettings(); else setOpen(!isOpen); });
 listen('shortcut-island-toggle', () => { if (isSetting) closeSettings(); else setOpen(!isOpen); });
 listen('tray-open-settings', () => openSettings('general'));
+listen('notify-task-done', ev => {
+  const { taskId, listId } = ev.payload || {};
+  if (!taskId) return;
+  if (G.connected) {
+    const t = G.tasks.find(x => x.id === taskId);
+    if (t) {
+      t.done = true;
+      t.completed_at = new Date().toISOString();
+      invoke('google_toggle_task', { listId: listId || t.list_id, taskId: t.id, done: true }).catch(() => {});
+      render();
+    }
+  } else {
+    const t = localTodos.find(x => x.id === taskId);
+    if (t) {
+      t.done = true;
+      t.doneAt = Date.now();
+      saveLocalTodos();
+      render();
+    }
+  }
+});
 listen('mode-changed', ev => {
   dashboardOpen = ev.payload === 'dashboard';
   if (!dashboardOpen) {
