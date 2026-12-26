@@ -81,11 +81,16 @@ fn set_island_bounds(app: AppHandle, x: f64, y: f64, width: f64, height: f64) ->
     let win = app
         .get_webview_window("main")
         .ok_or_else(|| "main window not found".to_string())?;
-    win.set_size(LogicalSize::new(width.max(120.0), height.max(32.0)))
+    win.set_size(LogicalSize::new(width.max(60.0), height.max(6.0)))
         .map_err(|e| e.to_string())?;
     win.set_position(LogicalPosition::new(x, y))
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -274,6 +279,7 @@ pub fn run() {
             is_fullscreen_active,
             get_autostart,
             set_autostart,
+            quit_app,
             check_update,
             install_update,
             google::google_status,

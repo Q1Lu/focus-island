@@ -35,7 +35,8 @@ const SVG_PATHS = {
   info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
   gemini: '<path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2z"/>',
   check: '<path d="M20 6L9 17l-5-5"/>',
-  close: '<path d="M18 6L6 18M6 6l12 12"/>'
+  close: '<path d="M18 6L6 18M6 6l12 12"/>',
+  power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>'
 };
 const ic = (name, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${SVG_PATHS[name] || ''}</svg>`;
 
@@ -46,6 +47,8 @@ const SET = Object.assign({
   open: 'hover',
   glass: false,
   tint: 92,
+  autoMinimize: true,
+  minimizeSec: 10,
   autoHideFullscreen: true,
   screen: 'primary',
   focusMin: 25,
@@ -426,15 +429,57 @@ const PAGES = [
 ];
 let curTab = jget('fi_tab', 'today');
 let isOpen = false;
+let isMini = false;
+let lastActiveAt = Date.now();
 let isSetting = false;
 let setSec = 'general';
 let msgTxt = '', msgUntil = 0;
 let BAT = null;
 navigator.getBattery?.().then(b => { BAT = b; }).catch(() => {});
 
+function touchActivity() {
+  lastActiveAt = Date.now();
+}
+
+function wakeFromMini() {
+  lastActiveAt = Date.now();
+  if (isMini) {
+    isMini = false;
+    render();
+  }
+}
+
+function checkAutoMinimize() {
+  if (isSetting || isOpen || hiddenByFullscreen) return;
+  if (!SET.autoMinimize) {
+    if (isMini) isMini = false;
+    return;
+  }
+  const now = Date.now();
+  if (lastDone && now < lastDone.until) return;
+  if (msgTxt && now < msgUntil) return;
+  const sec = Math.max(3, Math.min(300, Number(SET.minimizeSec) || 10));
+  if (!isMini && now - lastActiveAt >= sec * 1000) {
+    isMini = true;
+  }
+}
+
+function renderMiniBar() {
+  const prog = $('isMiniProg');
+  if (!prog) return;
+  if (P.running) {
+    const frac = 1 - pLeft() / pDur(P.mode);
+    prog.style.width = `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`;
+  } else {
+    prog.style.width = '0';
+  }
+}
+
 function flash(text, ms = 4000) {
   msgTxt = text;
   msgUntil = Date.now() + ms;
+  lastActiveAt = Date.now();
+  isMini = false;
   render();
 }
 
@@ -769,6 +814,8 @@ async function openSettings(sec = 'general') {
 
 async function closeSettings() {
   isSetting = false;
+  isMini = false;
+  lastActiveAt = Date.now();
   applyLook();
   await invoke('set_always_on_top', { enabled: true }).catch(() => {});
   render();
@@ -805,7 +852,7 @@ function renderSettings() {
   ];
   $('isSetNav').innerHTML = navs.map(([k, icon, l]) =>
     `<button class="st-nav${k === setSec ? ' on' : ''}" data-snav="${k}">${ic(icon)}<span>${l}</span></button>`
-  ).join('');
+  ).join('') + `<div class="st-nav-foot"><button class="st-nav danger" data-quit="1">${ic('power')}<span>結束程式</span></button></div>`;
 
   let html = `<button class="st-close" id="stClose" title="關閉 (Esc)">${ic('close', 'ic-sm')}</button>`;
   if (setSec === 'general') {
@@ -818,6 +865,10 @@ function renderSettings() {
           <button data-s="screen" data-v="primary" class="${SET.screen === 'primary' ? 'on' : ''}">主螢幕</button>
           <button data-s="screen" data-v="cursor" class="${SET.screen === 'cursor' ? 'on' : ''}">跟隨滑鼠</button>
         </div></div>
+      </div>
+      <div class="st-h">應用程式</div>
+      <div class="st-grp">
+        <div class="st-row"><div class="grow">終止 Focus Island<div class="st-sub">完全關閉動態島與背景常駐程式</div></div><button type="button" class="st-btn danger" data-quit="1">結束程式</button></div>
       </div>`;
   } else if (setSec === 'appearance') {
     html += `<h2>外觀</h2>
@@ -835,6 +886,11 @@ function renderSettings() {
           ${['100', '115', '130'].map(z => `<button data-s="size" data-v="${z}" class="${SET.size === z ? 'on' : ''}">${z}%</button>`).join('')}
         </div></div>
         <div class="st-row"><div class="grow">微透背景</div><label class="st-sw"><input type="checkbox" data-chk="glass" ${SET.glass ? 'checked' : ''}><i></i></label></div>
+      </div>
+      <div class="st-h">閒置自動縮小</div>
+      <div class="st-grp">
+        <div class="st-row"><div class="grow">閒置時縮成極細橫黑線<div class="st-sub">未使用時貼齊最上方縮到最小，避免擋住視窗標題列</div></div><label class="st-sw"><input type="checkbox" data-chk="autoMinimize" ${SET.autoMinimize ? 'checked' : ''}><i></i></label></div>
+        ${SET.autoMinimize ? `<div class="st-row"><div class="grow">閒置幾秒後縮小</div><span class="st-num"><input type="number" min="3" max="300" data-num="minimizeSec" value="${SET.minimizeSec}"></span></div>` : ''}
       </div>`;
   } else if (setSec === 'pomo') {
     html += `<h2>番茄鐘</h2>
@@ -905,7 +961,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.4.2</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.4.3</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -935,12 +991,15 @@ async function fitBounds(force = false, cursor = null) {
   if (!monitors.length) monitors = (await invoke('get_monitors')) || [];
   const m = pickMonitor(cursor);
   if (!m) return;
-  const el = isOpen ? $('isCard') : $('isPill');
+  const miniActive = !isOpen && isMini;
+  const el = isOpen ? $('isCard') : miniActive ? $('isMiniBar') : $('isPill');
   const z = ({ '100': 1, '115': 1.15, '130': 1.3 }[SET.size] || 1);
-  const earPadX = SET.style === 'classic' ? 36 : 0;
-  const padY = SET.style === 'floating' ? 8 : 0;
-  const w = Math.ceil((el.offsetWidth + earPadX) * z);
-  const h = Math.ceil((el.offsetHeight + padY) * z);
+  const earPadX = !miniActive && SET.style === 'classic' ? 36 : 0;
+  const padY = !miniActive && SET.style === 'floating' ? 8 : 0;
+  const rawW = el.offsetWidth || (miniActive ? 116 : isOpen ? 420 : 180);
+  const rawH = el.offsetHeight || (miniActive ? 6 : isOpen ? 224 : 34);
+  const w = Math.ceil((rawW + earPadX) * z);
+  const h = Math.ceil((rawH + padY) * z);
   const b = { x: Math.round(m.x + (m.width - w) / 2), y: Math.round(m.y), width: w, height: h };
   if (!force && curBounds && ['x', 'y', 'width', 'height'].every(k => curBounds[k] === b[k])) return;
   curBounds = b;
@@ -950,6 +1009,8 @@ async function fitBounds(force = false, cursor = null) {
 function setOpen(o) {
   if (o === isOpen) return;
   isOpen = o;
+  isMini = false;
+  lastActiveAt = Date.now();
   leaveTicks = 0;
   render();
   fitBounds(true);
@@ -964,12 +1025,24 @@ async function tickHover() {
   if (isSetting || hiddenByFullscreen) return;
   const c = await invoke('get_cursor_pos');
   if (!c || !curBounds) return;
-  const r = curBounds, margin = isOpen ? 14 : 6;
-  const inside = c.x >= r.x - margin && c.x <= r.x + r.width + margin && c.y >= r.y - 2 && c.y <= r.y + r.height + margin;
+  const r = curBounds;
+  const marginX = isOpen ? 14 : 6;
+  const marginY = isOpen ? 14 : isMini ? 4 : 6;
+  const inside = c.x >= r.x - marginX && c.x <= r.x + r.width + marginX && c.y >= r.y - 2 && c.y <= r.y + r.height + marginY;
   if (!isOpen) {
-    if (SET.open === 'hover' && inside) setOpen(true);
-    else if (SET.screen === 'cursor') fitBounds(false, c);
+    if (inside) {
+      if (SET.open === 'hover') {
+        setOpen(true);
+      } else if (isMini) {
+        wakeFromMini();
+      } else {
+        touchActivity();
+      }
+    } else if (SET.screen === 'cursor') {
+      fitBounds(false, c);
+    }
   } else {
+    touchActivity();
     if (inside || isTyping()) leaveTicks = 0;
     else if (++leaveTicks >= 4) setOpen(false);
   }
@@ -990,8 +1063,12 @@ async function tickFullscreen() {
 
 function render() {
   if (isSetting) return;
-  $('island').classList.toggle('open', isOpen);
-  renderPill();
+  const miniActive = !isOpen && isMini;
+  const root = $('island');
+  root.classList.toggle('open', isOpen);
+  root.classList.toggle('mini', miniActive);
+  if (miniActive) renderMiniBar();
+  else renderPill();
   if (isOpen) renderCard();
   fitBounds(false);
 }
@@ -1048,9 +1125,10 @@ function commitPomoEdit(apply) {
 
 /* ---------- 事件綁定 ---------- */
 $('island').addEventListener('click', async e => {
+  touchActivity();
   const b = e.target.closest('[data-is]');
   if (!b) {
-    if (!isOpen && e.target.closest('#isPill')) setOpen(true);
+    if (!isOpen && (e.target.closest('#isPill') || e.target.closest('#isMiniBar'))) setOpen(true);
     return;
   }
   const act = b.dataset.is, id = b.dataset.id;
@@ -1230,6 +1308,10 @@ $('isGem').addEventListener('submit', e => {
 
 $('isSet').addEventListener('click', async e => {
   if (e.target.closest('#stClose')) return closeSettings();
+  if (e.target.closest('[data-quit]')) {
+    await invoke('quit_app');
+    return;
+  }
   const nav = e.target.closest('[data-snav]');
   if (nav) { setSec = nav.dataset.snav; return renderSettings(); }
   const seg = e.target.closest('[data-s]');
@@ -1357,12 +1439,19 @@ $('isSet').addEventListener('change', async e => {
     if (chk === 'autostart') {
       try { await invoke('set_autostart', { enabled: SET.autostart }); } catch {}
     }
+    if (chk === 'autoMinimize') {
+      isMini = false;
+      lastActiveAt = Date.now();
+      renderSettings();
+    }
   }
   const num = e.target.dataset.num;
   if (num) {
-    SET[num] = Math.max(1, +e.target.value || SET[num]);
+    const minVal = num === 'minimizeSec' ? 3 : 1;
+    const maxVal = num === 'minimizeSec' ? 300 : 120;
+    SET[num] = Math.max(minVal, Math.min(maxVal, +e.target.value || SET[num]));
     saveSet();
-    if (!P.running) { P.remMs = pDur(P.mode); savePomo(); }
+    if (num !== 'minimizeSec' && !P.running) { P.remMs = pDur(P.mode); savePomo(); }
   }
 });
 
@@ -1394,6 +1483,7 @@ setInterval(() => {
   if (lastDone && Date.now() >= lastDone.until) lastDone = null;
   checkEventReminders();
   checkTaskReminders();
+  checkAutoMinimize();
   render();
 }, 1000);
 setInterval(tickHover, 140);
