@@ -7,47 +7,45 @@
   <link rel="stylesheet" href="notify.css">
 </head>
 <body>
-  <div class="nf-card" id="nfCard">
-    <div class="nf-top">
-      <div class="nf-time-wrap">
-        <svg class="nf-ic accent" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="9"/>
-          <path d="M9 12l2 2 4-4"/>
-        </svg>
-        <span class="nf-time" id="nfTime">今天</span>
-        <span class="nf-queue" id="nfQueue" hidden></span>
+  <div class="nf-wrap">
+    <!-- 向上浮出的稍後提醒選單（貼齊右側，參考截圖樣式） -->
+    <div class="nf-snooze-pop" id="snoozeMenu" hidden>
+      <button class="nf-snz-item" data-snz="m:5">5 分鐘</button>
+      <button class="nf-snz-item" data-snz="m:15">15 分鐘</button>
+      <button class="nf-snz-item" data-snz="m:30">30 分鐘</button>
+      <button class="nf-snz-item" data-snz="m:60">1 小時</button>
+      <button class="nf-snz-item" data-snz="m:180">3 小時</button>
+      <button class="nf-snz-item" data-snz="m:720">半天 (12h)</button>
+      <button class="nf-snz-item" data-snz="at:12">中午 12:00</button>
+      <button class="nf-snz-item" data-snz="at:15">下午 15:00</button>
+    </div>
+
+    <div class="nf-card" id="nfCard">
+      <div class="nf-top">
+        <div class="nf-time-wrap">
+          <svg class="nf-ic accent" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+          <span class="nf-time" id="nfTime">今天</span>
+          <span class="nf-queue" id="nfQueue" hidden></span>
+        </div>
+        <button class="nf-x" id="btnClose" title="關閉提醒" aria-label="關閉提醒">
+          <svg class="nf-ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
-      <button class="nf-x" id="btnClose" title="關閉提醒" aria-label="關閉提醒">
-        <svg class="nf-ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
-      </button>
-    </div>
 
-    <div class="nf-body">
-      <div class="nf-title-row">
-        <span class="nf-badge-ic" id="nfKindIcon"></span>
-        <div class="nf-title" id="nfTitle">提醒</div>
+      <div class="nf-body">
+        <div class="nf-title-row">
+          <span class="nf-badge-ic" id="nfKindIcon"></span>
+          <div class="nf-title" id="nfTitle">提醒</div>
+        </div>
+        <div class="nf-sub" id="nfSub"></div>
       </div>
-      <div class="nf-sub" id="nfSub"></div>
-    </div>
 
-    <div class="nf-actions">
-      <button class="nf-btn pri" id="btnDone">完成</button>
-      <button class="nf-btn sec" id="btnSnooze">稍後提醒 ▾</button>
-    </div>
-
-    <!-- 稍後提醒選項面板 -->
-    <div class="nf-snooze-menu" id="snoozeMenu" hidden>
-      <div class="nf-snooze-title">選擇再次提醒時間</div>
-      <div class="nf-snooze-grid">
-        <button class="nf-snz-opt" data-snz="m:5">5 分鐘後</button>
-        <button class="nf-snz-opt" data-snz="m:15">15 分鐘後</button>
-        <button class="nf-snz-opt" data-snz="m:30">半小時後</button>
-        <button class="nf-snz-opt" data-snz="m:60">1 小時後</button>
-        <button class="nf-snz-opt" data-snz="m:180">3 小時後</button>
-        <button class="nf-snz-opt" data-snz="m:720">半天後 (12h)</button>
-        <button class="nf-snz-opt" data-snz="at:12">中午 12:00</button>
-        <button class="nf-snz-opt" data-snz="at:15">下午 15:00</button>
-        <button class="nf-snz-opt" data-snz="at:20" style="grid-column:span 2">晚上 20:00</button>
+      <div class="nf-actions">
+        <button class="nf-btn pri" id="btnDone">完成</button>
+        <button class="nf-btn sec" id="btnSnooze">稍後提醒</button>
       </div>
     </div>
   </div>

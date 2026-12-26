@@ -106,7 +106,7 @@ fn show_notification(app: AppHandle, payload: NotificationPayload) -> Result<(),
 fn resize_notification(app: AppHandle, height: f64) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("notify") {
         let w = 368.0_f64;
-        let h = height.clamp(160.0, 420.0);
+        let h = height.clamp(160.0, 460.0);
         if let Ok(Some(m)) = win.primary_monitor() {
             let sf = m.scale_factor();
             let mx = m.position().x as f64 / sf;

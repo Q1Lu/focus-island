@@ -90,37 +90,44 @@ ul { list-style: none; }
 /* ---------- Shell Layout ---------- */
 .app-shell {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: 232px minmax(0, 1fr);
   height: 100vh;
   transition: grid-template-columns .18s ease;
 }
 .app-shell.sb-mini {
-  grid-template-columns: 62px minmax(0, 1fr);
+  grid-template-columns: 60px minmax(0, 1fr);
 }
-.app-shell.sb-mini .sidebar {
-  padding: 14px 8px;
-  align-items: center;
+.sb-collapse-btn {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--dim);
+  display: grid;
+  place-items: center;
+  flex: none;
 }
-.app-shell.sb-mini .sb-brand { width: 100%; align-items: center; }
-.app-shell.sb-mini .sb-brand-top { flex-direction: column; gap: 8px; }
+.sb-collapse-btn:hover { background: var(--hover); color: var(--ink); }
+
+.app-shell.sb-mini .sidebar { padding: 14px 8px; align-items: center; }
 .app-shell.sb-mini .sb-logo { padding: 0; justify-content: center; }
-.app-shell.sb-mini .sb-logo div,
+.app-shell.sb-mini .sb-dot,
+.app-shell.sb-mini .sb-brand-txt,
 .app-shell.sb-mini .sb-island-btn span,
 .app-shell.sb-mini .sb-item span,
 .app-shell.sb-mini .sb-badge,
 .app-shell.sb-mini .sb-pomo,
 .app-shell.sb-mini .sb-accent-row { display: none; }
-.app-shell.sb-mini .sb-collapse-btn svg { transform: rotate(180deg); }
+.app-shell.sb-mini .sb-collapse-btn { margin-left: 0; width: 38px; height: 34px; }
 .app-shell.sb-mini .sb-island-btn {
-  width: 40px;
+  width: 38px;
   height: 36px;
   padding: 0;
   background: transparent;
-  border-color: var(--line);
+  border-color: transparent;
   color: var(--dim);
 }
 .app-shell.sb-mini .sb-island-btn:hover { background: var(--hover); color: var(--ink); }
-.app-shell.sb-mini .sb-nav { width: 100%; align-items: center; }
 .app-shell.sb-mini .sb-item {
   width: 40px;
   height: 40px;
@@ -131,8 +138,8 @@ ul { list-style: none; }
 .app-shell.sb-mini .sb-item.on { background: var(--panel-2); color: var(--ink); }
 .app-shell.sb-mini .sb-item.on .ic { color: var(--ink); }
 .app-shell.sb-mini .sb-foot { width: 100%; align-items: center; }
-.app-shell.sb-mini .sb-foot-actions { flex-direction: column; width: 40px; }
-.app-shell.sb-mini .sb-icon-btn { flex: none; width: 40px; height: 34px; }
+.app-shell.sb-mini .sb-foot-actions { flex-direction: column; width: 38px; }
+.app-shell.sb-mini .sb-icon-btn { width: 38px; height: 34px; }
 
 .sidebar {
   background: var(--bg-elev);
@@ -144,18 +151,6 @@ ul { list-style: none; }
   overflow-y: auto;
 }
 .sb-brand { display: flex; flex-direction: column; gap: 10px; }
-.sb-brand-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.sb-collapse-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  color: var(--dim);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-.sb-collapse-btn:hover { background: var(--hover); color: var(--ink); }
-.sb-collapse-btn svg { transition: transform .18s ease; }
 .sb-logo { display: flex; align-items: center; gap: 10px; padding: 2px 6px; }
 .sb-dot {
   width: 28px;
@@ -1012,12 +1007,12 @@ ul { list-style: none; }
 /* ---------- Samsung Calendar 3-Column Desktop Layout ---------- */
 .sam-cal-layout {
   display: grid;
-  grid-template-columns: 184px minmax(0, 1fr) 264px;
+  grid-template-columns: 184px minmax(0, 1fr) 268px;
   gap: 12px;
   align-items: start;
 }
-.sam-cal-layout.no-left {
-  grid-template-columns: minmax(0, 1fr) 264px;
+.sam-cal-layout.no-filter {
+  grid-template-columns: minmax(0, 1fr) 268px;
 }
 .sam-cal-check {
   display: flex;

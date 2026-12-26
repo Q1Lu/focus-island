@@ -18,8 +18,11 @@
     try {
       const db = JSON.parse(localStorage.getItem('fi_dash_v2') || '{}');
       document.documentElement.dataset.accent = db.accent || 'indigo';
-    } catch {}
+    } catch {
+      document.documentElement.dataset.accent = 'indigo';
+    }
   }
+  syncAccent();
 
   function formatNowLabel() {
     const d = new Date();
@@ -34,8 +37,7 @@
     snoozeOpen = open;
     $('snoozeMenu').hidden = !open;
     $('btnSnooze').classList.toggle('open', open);
-    $('btnSnooze').textContent = open ? '稍後提醒 ▴' : '稍後提醒 ▾';
-    invoke('resize_notification', { height: open ? 370 : 182 }).catch(() => {});
+    invoke('resize_notification', { height: open ? 430 : 182 }).catch(() => {});
   }
 
   function computeSnoozeDelayMs(spec) {
@@ -137,6 +139,4 @@
     setSnoozeMenu(false);
     renderCurrent();
   });
-
-  syncAccent();
 })();
