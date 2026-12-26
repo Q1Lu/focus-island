@@ -14,6 +14,13 @@
   const queue = [];
   let snoozeOpen = false;
 
+  function syncAccent() {
+    try {
+      const db = JSON.parse(localStorage.getItem('fi_dash_v2') || '{}');
+      document.documentElement.dataset.accent = db.accent || 'indigo';
+    } catch {}
+  }
+
   function formatNowLabel() {
     const d = new Date();
     const h = d.getHours();
@@ -28,7 +35,7 @@
     $('snoozeMenu').hidden = !open;
     $('btnSnooze').classList.toggle('open', open);
     $('btnSnooze').textContent = open ? '稍後提醒 ▴' : '稍後提醒 ▾';
-    invoke('resize_notification', { height: open ? 336 : 182 }).catch(() => {});
+    invoke('resize_notification', { height: open ? 370 : 182 }).catch(() => {});
   }
 
   function computeSnoozeDelayMs(spec) {
@@ -123,10 +130,13 @@
   listen('notify-push', ev => {
     const p = ev.payload;
     if (!p) return;
+    syncAccent();
     if (!queue.some(x => x.id === p.id)) {
       queue.push(p);
     }
     setSnoozeMenu(false);
     renderCurrent();
   });
+
+  syncAccent();
 })();

@@ -358,6 +358,7 @@
   function applyTheme() {
     document.documentElement.dataset.theme = DB.theme || 'dark';
     document.documentElement.dataset.accent = DB.accent || 'indigo';
+    $('#appShell')?.classList.toggle('sb-mini', !!DB.sbCollapsed);
     $('#btnTheme').innerHTML = ic(DB.theme === 'light' ? 'moon' : 'sun');
     $('#accentRow').innerHTML = ACCENTS.map(([k, hex]) =>
       `<button class="acc-dot${DB.accent === k ? ' on' : ''}" data-act="accent" data-id="${k}" style="background:${hex}" title="${k}"></button>`
@@ -389,11 +390,12 @@
   function renderNav() {
     const openTasks = getAllTasks().filter(x => !x.done).length;
     $('#sbNav').innerHTML = NAV_ITEMS.map(([k, icon, label]) => `
-      <button class="sb-item${UI.view === k ? ' on' : ''}" data-act="view" data-id="${k}">
+      <button class="sb-item${UI.view === k ? ' on' : ''}" data-act="view" data-id="${k}" title="${label}">
         ${ic(icon)}<span>${label}</span>
         ${k === 'tasks' && openTasks ? `<span class="sb-badge num">${openTasks}</span>` : ''}
       </button>
     `).join('');
+    $('#btnSettings')?.classList.toggle('on', UI.view === 'settings');
   }
 
   function renderSidebarPomo() {
@@ -1053,18 +1055,19 @@
       <div class="page-head">
         <div>
           <h1 class="num">${+ym.slice(0, 4)} 年 ${+ym.slice(5, 7)} 月</h1>
-          <p>三星日曆三欄桌面版・左側勾選 Google 日曆分類，右側檢視當日行程</p>
+          <p>三星日曆三欄桌面版・可收合左側欄獲得更寬月曆空間</p>
         </div>
         <div class="row">
+          <button class="btn-sec${UI.calShowLeft === false ? '' : ' on'}" data-act="toggleCalLeft">日曆選單</button>
           <button class="btn-sec" data-act="calMon" data-id="-1">${ic('left', 'ic-sm')}</button>
           <button class="btn-sec" data-act="calMon" data-id="0">今天</button>
           <button class="btn-sec" data-act="calMon" data-id="1">${ic('right', 'ic-sm')}</button>
         </div>
       </div>
 
-      <div class="sam-cal-layout">
+      <div class="sam-cal-layout${UI.calShowLeft === false ? ' no-left' : ''}">
         <!-- 左欄：三星日曆風格檢視切換 + Google 多日曆勾選清單 -->
-        <aside class="card" style="padding:12px">
+        ${UI.calShowLeft === false ? '' : `<aside class="card" style="padding:12px">
           <div class="tt-list-nav" style="margin-bottom:10px">
             <button class="tt-list-item${UI.calMode === 'month' ? ' on' : ''}" data-act="calMode" data-id="month">${ic('cal', 'ic-sm')}<span>月</span></button>
             <button class="tt-list-item${UI.calMode === 'week' ? ' on' : ''}" data-act="calMode" data-id="week">${ic('habits', 'ic-sm')}<span>週（免捲動）</span></button>
@@ -1077,8 +1080,8 @@
               <span class="sam-chk-dot${on ? ' on' : ''}" style="--c:${c.color || '#60a5fa'}">${on ? ic('check', 'ic-sm') : ''}</span>
               <span class="ell">${esc(c.name)}</span>
             </button>`;
-          }).join('') : '<div class="xs dim" style="padding:8px">尚未連接 Google 帳號，請於動態島設定登入以勾選日曆分類</div>'}
-        </aside>
+          }).join('') : '<div class="xs dim" style="padding:8px">尚未連接 Google 帳號，請於設定中登入</div>'}
+        </aside>`}
 
         <!-- 中欄：月曆 / 免捲動週曆 / 日檢視 -->
         <div>${centerHtml}</div>
@@ -1414,6 +1417,80 @@
     `;
   }
 
+  /* ---------- View: Unified Settings (Shared with Dynamic Island) ---------- */
+  function viewSettings() {
+    const set = jget('fi_set', { focusMin: 25, shortMin: 5, longMin: 15, autoMinimize: true, minimizeSec: 10 });
+    return `
+      <div class="page-head">
+        <div>
+          <h1>設定</h1>
+          <p>與動態島共用設定中心（Focus Island v0.5.3）</p>
+        </div>
+      </div>
+
+      <div class="grid g-2">
+        <section class="card">
+          <div class="card-head"><h2>外觀與主題</h2></div>
+          <div class="grid" style="gap:14px">
+            <div class="row">
+              <div class="sp"><b>深色／淺色模式</b><div class="xs dim">切換主視窗明暗配色</div></div>
+              <button class="btn-sec" data-act="toggleTheme">${DB.theme === 'dark' ? '目前：深色' : '目前：淺色'}</button>
+            </div>
+            <div class="row">
+              <div class="sp"><b>主題強調色</b><div class="xs dim">同步套用於主視窗與獨立提醒彈窗</div></div>
+              <div class="row">${ACCENTS.map(([k, hex]) => `<button class="acc-dot${DB.accent === k ? ' on' : ''}" data-act="accent" data-id="${k}" style="background:${hex}"></button>`).join('')}</div>
+            </div>
+            <div class="row">
+              <div class="sp"><b>側邊欄模式</b><div class="xs dim">收合時只保留極簡無色圖示列</div></div>
+              <button class="btn-sec" data-act="toggleSb">${DB.sbCollapsed ? '目前：純圖示收合' : '目前：完整展開'}</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>獨立提醒視窗 & 系統</h2></div>
+          <div class="grid" style="gap:14px">
+            <div class="row">
+              <div class="sp"><b>測試深色常駐提醒彈窗</b><div class="xs dim">預覽黑底白字＋主題色＋稍後提醒選單</div></div>
+              <button class="btn-pri sm" data-act="testNotify">測試提醒</button>
+            </div>
+            <div class="row">
+              <div class="sp"><b>Google Calendar & Tasks</b><div class="xs dim">${G.connected ? `已連線：${esc(G.email)}` : '尚未連線（可切回動態島 → 設定進行首次登入）'}</div></div>
+              <button class="btn-sec" data-act="syncNow">立即同步</button>
+            </div>
+            <div class="row">
+              <div class="sp"><b>檢查新版本（v0.5.3）</b><div class="xs dim">自動檢查 GitHub Releases 更新</div></div>
+              <button class="btn-sec" data-act="checkUpd">檢查更新</button>
+            </div>
+            <div class="row">
+              <div class="sp"><b>完全結束 Focus Island</b><div class="xs dim">關閉主視窗、動態島與背景常駐程式</div></div>
+              <button class="btn-sec" style="color:var(--bad);border-color:rgba(255,107,114,.35)" data-act="quitApp">結束程式</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>番茄鐘時間（與動態島同步）</h2></div>
+          <div class="grid g-3">
+            <label class="field">專注（分鐘）<input type="number" min="1" max="120" value="${set.focusMin || 25}" data-setnum="focusMin"></label>
+            <label class="field">短休息（分鐘）<input type="number" min="1" max="60" value="${set.shortMin || 5}" data-setnum="shortMin"></label>
+            <label class="field">長休息（分鐘）<input type="number" min="1" max="60" value="${set.longMin || 15}" data-setnum="longMin"></label>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>快捷鍵</h2></div>
+          <div class="grid" style="gap:8px">
+            <div class="row xs"><span class="dim">切換主視窗／動態島</span><span class="sp"></span><b>Alt + Shift + D</b></div>
+            <div class="row xs"><span class="dim">開始／暫停番茄鐘</span><span class="sp"></span><b>Alt + Shift + P</b></div>
+            <div class="row xs"><span class="dim">展開／收合動態島</span><span class="sp"></span><b>Alt + Shift + I</b></div>
+            <div class="row xs"><span class="dim">快速輸入列</span><span class="sp"></span><b>Ctrl + K</b></div>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
   /* ---------- Modals ---------- */
   function openModal(type) {
     const bd = $('#modalBackdrop'), card = $('#modalCard');
@@ -1504,7 +1581,7 @@
     renderNav();
     renderSidebarPomo();
     updateTopStatus();
-    const views = { today: viewToday, tasks: viewTasks, habits: viewHabits, cal: viewCal, notes: viewNotes, projects: viewProjects, money: viewMoney, life: viewLife };
+    const views = { today: viewToday, tasks: viewTasks, habits: viewHabits, cal: viewCal, notes: viewNotes, projects: viewProjects, money: viewMoney, life: viewLife, settings: viewSettings };
     $('#viewport').innerHTML = (views[UI.view] || viewToday)();
   }
 
@@ -1517,7 +1594,35 @@
     switch (act) {
       case 'view': UI.view = id; $('#viewport').scrollTop = 0; render(); break;
       case 'day': UI.day = id; render(); break;
-      case 'accent': DB.accent = id; saveDB(); applyTheme(); break;
+      case 'accent': DB.accent = id; saveDB(); applyTheme(); if (UI.view === 'settings') render(); break;
+      case 'toggleTheme': DB.theme = DB.theme === 'dark' ? 'light' : 'dark'; saveDB(); applyTheme(); if (UI.view === 'settings') render(); break;
+      case 'toggleSb': DB.sbCollapsed = !DB.sbCollapsed; saveDB(); applyTheme(); if (UI.view === 'settings') render(); break;
+      case 'toggleCalLeft': UI.calShowLeft = UI.calShowLeft === false ? true : false; render(); break;
+      case 'syncNow': syncGoogle(true); break;
+      case 'quitApp': invoke('quit_app').catch(() => {}); break;
+      case 'testNotify':
+        invoke('show_notification', {
+          payload: {
+            id: uid(),
+            title: '早睡提醒',
+            body: '黑底白字＋目前選擇的主題色，點擊稍後提醒可選時間',
+            time_label: '',
+            kind: 'task',
+            task_id: null,
+            list_id: null
+          }
+        }).catch(() => {});
+        break;
+      case 'checkUpd':
+        showToast('正在檢查更新…');
+        invoke('check_update').then(info => {
+          if (info && info.version) {
+            showToast(`發現新版本 v${info.version}，可點擊動態島 → 設定 → 關於安裝更新`);
+          } else {
+            showToast('目前已是最新版本');
+          }
+        }).catch(err => showToast('檢查更新失敗：' + err));
+        break;
       case 'pomo': togglePomo(); break;
       case 'focusTask': togglePomo(id); showToast(`開始專注：${id}`); break;
       case 'openurl': invoke('open_external_url', { url: id }).catch(() => {}); break;
@@ -1891,10 +1996,22 @@
   });
 
   $('#modalBackdrop').addEventListener('click', e => { if (e.target.id === 'modalBackdrop') closeModal(); });
+  $('#btnCollapseSb')?.addEventListener('click', () => { DB.sbCollapsed = !DB.sbCollapsed; saveDB(); applyTheme(); });
+  $('#btnSettings')?.addEventListener('click', () => { UI.view = 'settings'; $('#viewport').scrollTop = 0; render(); });
   $('#btnToIsland').addEventListener('click', () => invoke('open_island').catch(() => {}));
   $('#btnTheme').addEventListener('click', () => { DB.theme = DB.theme === 'dark' ? 'light' : 'dark'; saveDB(); applyTheme(); });
   $('#btnSync').addEventListener('click', () => syncGoogle(true));
   $('#btnQuit').addEventListener('click', () => invoke('quit_app').catch(() => {}));
+
+  document.addEventListener('change', e => {
+    const key = e.target.dataset?.setnum;
+    if (key) {
+      const set = jget('fi_set', {});
+      set[key] = Math.max(1, Math.min(120, parseInt(e.target.value, 10) || 25));
+      jset('fi_set', set);
+      showToast('已更新番茄鐘時間設定');
+    }
+  });
 
   document.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
