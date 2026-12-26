@@ -1,4 +1,4 @@
-/* Focus Island — Persistent Bottom-Right Reminder Window */
+/* Focus Island — Persistent Bottom-Right Reminder Window with Multi-Option Snooze */
 (() => {
   const T = window.__TAURI__;
   const invoke = (cmd, args) => (T?.core?.invoke ? T.core.invoke(cmd, args) : Promise.resolve(null));
@@ -12,6 +12,7 @@
   };
 
   const queue = [];
+  let snoozeOpen = false;
 
   function formatNowLabel() {
     const d = new Date();
@@ -22,8 +23,34 @@
     return `今天, ${period} ${h12}:${m}`;
   }
 
+  function setSnoozeMenu(open) {
+    snoozeOpen = open;
+    $('snoozeMenu').hidden = !open;
+    $('btnSnooze').classList.toggle('open', open);
+    $('btnSnooze').textContent = open ? '稍後提醒 ▴' : '稍後提醒 ▾';
+    invoke('resize_notification', { height: open ? 336 : 182 }).catch(() => {});
+  }
+
+  function computeSnoozeDelayMs(spec) {
+    const [kind, val] = spec.split(':');
+    const num = Number(val);
+    if (kind === 'm') {
+      return Math.max(1, num) * 60 * 1000;
+    }
+    if (kind === 'at') {
+      const now = new Date();
+      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), num, 0, 0, 0);
+      if (target.getTime() <= now.getTime() + 60 * 1000) {
+        target.setDate(target.getDate() + 1);
+      }
+      return target.getTime() - now.getTime();
+    }
+    return 5 * 60 * 1000;
+  }
+
   function renderCurrent() {
     if (!queue.length) {
+      setSnoozeMenu(false);
       invoke('hide_notification').catch(() => {});
       return;
     }
@@ -44,6 +71,7 @@
   }
 
   function dismissCurrent() {
+    setSnoozeMenu(false);
     queue.shift();
     renderCurrent();
   }
@@ -64,13 +92,19 @@
   });
 
   $('btnSnooze').addEventListener('click', () => {
+    setSnoozeMenu(!snoozeOpen);
+  });
+
+  $('snoozeMenu').addEventListener('click', e => {
+    const btn = e.target.closest('[data-snz]');
+    if (!btn) return;
+    const spec = btn.dataset.snz;
+    const delayMs = computeSnoozeDelayMs(spec);
     const item = queue[0];
     dismissCurrent();
     if (!item) return;
-    const snoozed = Object.assign({}, item, {
-      id: `${item.id}-snz-${Date.now()}`,
-      time_label: '稍後提醒（5 分鐘後）'
-    });
+
+    const snoozed = Object.assign({}, item, { id: `${item.id}-snz-${Date.now()}` });
     setTimeout(() => {
       invoke('show_notification', {
         payload: {
@@ -83,7 +117,7 @@
           list_id: snoozed.list_id || null
         }
       }).catch(() => {});
-    }, 5 * 60 * 1000);
+    }, delayMs);
   });
 
   listen('notify-push', ev => {
@@ -92,6 +126,7 @@
     if (!queue.some(x => x.id === p.id)) {
       queue.push(p);
     }
+    setSnoozeMenu(false);
     renderCurrent();
   });
 })();

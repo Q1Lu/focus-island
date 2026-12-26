@@ -883,7 +883,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.5.1</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.5.2</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>

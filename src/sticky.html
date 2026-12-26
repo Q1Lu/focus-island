@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Focus Island 便利貼</title>
+  <link rel="stylesheet" href="sticky.css">
+</head>
+<body>
+  <div class="sk-win" id="skWin" data-color="yellow">
+    <header class="sk-bar" data-tauri-drag-region>
+      <div class="sk-left">
+        <button class="sk-btn" id="btnNew" title="新增便利貼">＋</button>
+        <select class="sk-sel" id="noteSelect" title="切換便利貼"></select>
+      </div>
+      <div class="sk-right">
+        <button class="sk-btn on" id="btnPin" title="切換釘選置頂">📌</button>
+        <button class="sk-btn" id="btnClose" title="隱藏便利貼">✕</button>
+      </div>
+    </header>
+
+    <div class="sk-colors" id="colorBar">
+      <button class="sk-dot" data-c="yellow" title="暖黃"></button>
+      <button class="sk-dot" data-c="blue" title="天藍"></button>
+      <button class="sk-dot" data-c="green" title="薄荷綠"></button>
+      <button class="sk-dot" data-c="pink" title="櫻花粉"></button>
+      <button class="sk-dot" data-c="purple" title="薰衣草紫"></button>
+      <span class="sk-hint">拖曳上方可移動</span>
+    </div>
+
+    <input class="sk-title" id="noteTitle" placeholder="標題（可留空）">
+    <textarea class="sk-body" id="noteBody" placeholder="在這裡隨手記下小事情，自動儲存並與主視窗同步…"></textarea>
+  </div>
+  <script src="sticky.js"></script>
+</body>
+</html>

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capabilities for Focus Island",
-  "windows": ["main", "dashboard", "notify"],
+  "windows": ["main", "dashboard", "notify", "sticky"],
   "permissions": [
     "core:default",
     "core:window:allow-set-size",
@@ -14,6 +14,7 @@
     "core:window:allow-unminimize",
     "core:window:allow-set-focus",
     "core:window:allow-set-always-on-top",
+    "core:window:allow-start-dragging",
     "core:window:allow-available-monitors",
     "core:window:allow-primary-monitor",
     "core:window:allow-cursor-position",

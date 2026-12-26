@@ -103,10 +103,63 @@ fn show_notification(app: AppHandle, payload: NotificationPayload) -> Result<(),
 }
 
 #[tauri::command]
+fn resize_notification(app: AppHandle, height: f64) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("notify") {
+        let w = 368.0_f64;
+        let h = height.clamp(160.0, 420.0);
+        if let Ok(Some(m)) = win.primary_monitor() {
+            let sf = m.scale_factor();
+            let mx = m.position().x as f64 / sf;
+            let my = m.position().y as f64 / sf;
+            let mw = m.size().width as f64 / sf;
+            let mh = m.size().height as f64 / sf;
+            let x = mx + mw - w - 16.0;
+            let y = my + mh - h - 58.0;
+            let _ = win.set_size(LogicalSize::new(w, h));
+            let _ = win.set_position(LogicalPosition::new(x, y));
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn hide_notification(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("notify") {
         win.hide().map_err(|e| e.to_string())?;
     }
+    Ok(())
+}
+
+#[tauri::command]
+fn open_sticky(app: AppHandle, note_id: Option<String>) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("sticky") {
+        let _ = win.unminimize();
+        win.show().map_err(|e| e.to_string())?;
+        let _ = win.set_focus();
+    }
+    let _ = app.emit("sticky-open", note_id.unwrap_or_default());
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_sticky(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("sticky") {
+        win.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_sticky_topmost(app: AppHandle, enabled: bool) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("sticky") {
+        win.set_always_on_top(enabled).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn sticky_sync(app: AppHandle) -> Result<(), String> {
+    let _ = app.emit("sticky-updated", ());
     Ok(())
 }
 
@@ -407,8 +460,13 @@ pub fn run() {
             open_island,
             is_dashboard_open,
             show_notification,
+            resize_notification,
             hide_notification,
             notify_done_event,
+            open_sticky,
+            hide_sticky,
+            set_sticky_topmost,
+            sticky_sync,
             get_monitors,
             get_cursor_pos,
             set_island_bounds,

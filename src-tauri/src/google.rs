@@ -465,6 +465,8 @@ pub async fn google_list_calendars(app: AppHandle) -> Result<Vec<GCalendar>, Str
 pub async fn google_get_events(
     app: AppHandle,
     calendar_ids: Option<Vec<String>>,
+    days_back: Option<u64>,
+    days_ahead: Option<u64>,
 ) -> Result<Vec<CalEvent>, String> {
     let token = get_valid_token(&app).await?;
     let now = Local::now();
@@ -472,9 +474,17 @@ pub async fn google_get_events(
         .from_local_datetime(&now.date_naive().and_time(NaiveTime::MIN))
         .single()
         .unwrap_or(now);
+    let back = days_back.unwrap_or(0).min(180);
+    let ahead = days_ahead.unwrap_or(2).min(180);
+    let range_start = if back > 0 {
+        today_start.checked_sub_days(Days::new(back)).unwrap_or(today_start)
+    } else {
+        today_start
+    };
     let range_end = today_start
-        .checked_add_days(Days::new(2))
+        .checked_add_days(Days::new(ahead))
         .unwrap_or(today_start);
+    let max_res = if back > 0 || ahead > 7 { "250" } else { "50" };
 
     let cals: Vec<String> = match calendar_ids {
         Some(list) if !list.is_empty() => list,
@@ -495,8 +505,8 @@ pub async fn google_get_events(
             &[
                 ("singleEvents", "true"),
                 ("orderBy", "startTime"),
-                ("maxResults", "50"),
-                ("timeMin", &today_start.to_rfc3339()),
+                ("maxResults", max_res),
+                ("timeMin", &range_start.to_rfc3339()),
                 ("timeMax", &range_end.to_rfc3339()),
             ],
         )

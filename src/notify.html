@@ -32,7 +32,22 @@
 
     <div class="nf-actions">
       <button class="nf-btn pri" id="btnDone">完成</button>
-      <button class="nf-btn sec" id="btnSnooze">稍後提醒</button>
+      <button class="nf-btn sec" id="btnSnooze">稍後提醒 ▾</button>
+    </div>
+
+    <!-- 稍後提醒選項面板 -->
+    <div class="nf-snooze-menu" id="snoozeMenu" hidden>
+      <div class="nf-snooze-title">選擇再次提醒時間</div>
+      <div class="nf-snooze-grid">
+        <button class="nf-snz-opt" data-snz="m:5">5 分鐘後</button>
+        <button class="nf-snz-opt" data-snz="m:30">半小時後</button>
+        <button class="nf-snz-opt" data-snz="m:60">1 小時後</button>
+        <button class="nf-snz-opt" data-snz="m:180">3 小時後</button>
+        <button class="nf-snz-opt" data-snz="m:720">半天後 (12h)</button>
+        <button class="nf-snz-opt" data-snz="at:12">中午 12:00</button>
+        <button class="nf-snz-opt" data-snz="at:15">下午 15:00</button>
+        <button class="nf-snz-opt" data-snz="at:20">晚上 20:00</button>
+      </div>
     </div>
   </div>
   <script src="notify.js"></script>
