@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="dark" data-accent="indigo">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Focus Island — 個人生活儀表板</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 左側導覽側邊欄（Loadstar + Mullion Kit 風格） -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-brand">
+        <div class="sb-logo">
+          <span class="sb-dot"></span>
+          <div>
+            <strong>Focus Island</strong>
+            <small>Personal Life OS</small>
+          </div>
+        </div>
+        <button class="sb-island-btn" id="btnToIsland" title="隱藏主視窗並切回動態島 (Alt+Shift+D)">
+          <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="2.5"/><path d="M8 14l4-3 4 3M12 11v8"/></svg>
+          <span>切回動態島</span>
+        </button>
+      </div>
+
+      <nav class="sb-nav" id="sbNav" aria-label="主導覽"></nav>
+
+      <!-- 側邊欄迷你番茄鐘 -->
+      <div class="sb-pomo" id="sbPomo"></div>
+
+      <!-- 主題、強調色與系統控制 -->
+      <div class="sb-foot">
+        <div class="sb-accent-row" id="accentRow" title="切換強調色"></div>
+        <div class="sb-foot-actions">
+          <button class="sb-icon-btn" id="btnTheme" title="切換深色／淺色模式"></button>
+          <button class="sb-icon-btn" id="btnSync" title="立即同步 Google Calendar & Tasks">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          </button>
+          <button class="sb-icon-btn danger" id="btnQuit" title="完全結束 Focus Island">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 右側主內容區 -->
+    <div class="workspace">
+      <header class="topbar">
+        <form class="cmd-bar" id="quickForm" autocomplete="off">
+          <svg class="ic cmd-ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input id="quickInput" placeholder="快速輸入：咖啡 75（自動記帳）或 明天 15:00 交報告（新增待辦）  Ctrl+K">
+          <button type="submit" class="btn-pri sm">新增</button>
+        </form>
+        <div class="top-status">
+          <span class="g-badge" id="gStatusBadge">本機模式</span>
+          <span class="top-clock num" id="topClock"></span>
+        </div>
+      </header>
+
+      <main class="viewport" id="viewport"></main>
+    </div>
+  </div>
+
+  <!-- 通用彈窗（新增習慣 / 專案 / 記帳等） -->
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <div class="modal-card" id="modalCard" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <!-- 底部浮動通知（含復原按鈕） -->
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="dashboard.js"></script>
+</body>
+</html>
