@@ -711,6 +711,38 @@ pub async fn google_get_tasks(app: AppHandle) -> Result<TasksPayload, String> {
 }
 
 #[tauri::command]
+pub async fn google_create_task_list(
+    app: AppHandle,
+    title: String,
+) -> Result<GTaskList, String> {
+    let name = title.trim();
+    if name.is_empty() {
+        return Err("清單名稱不可為空".to_string());
+    }
+    let token = get_valid_token(&app).await?;
+    let client = reqwest::Client::new();
+    let resp = client
+        .post("https://tasks.googleapis.com/tasks/v1/users/@me/lists")
+        .bearer_auth(&token)
+        .json(&json!({ "title": name }))
+        .send()
+        .await
+        .map_err(|e| format!("建立清單失敗：{e}"))?;
+
+    let status = resp.status();
+    let j: Value = resp.json().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        let msg = j["error"]["message"].as_str().unwrap_or("建立清單失敗");
+        return Err(format!("Google Tasks 錯誤：{msg}"));
+    }
+
+    Ok(GTaskList {
+        id: j["id"].as_str().unwrap_or("").to_string(),
+        title: j["title"].as_str().unwrap_or(name).to_string(),
+    })
+}
+
+#[tauri::command]
 pub async fn google_add_task(
     app: AppHandle,
     list_id: String,

@@ -206,13 +206,17 @@
     invoke('sticky_sync').catch(() => {});
   }
 
+  let localTaskLists = jget('fi_local_tasklists', [{ id: 'inbox', title: '收集箱' }]);
+  const saveLocalTaskLists = () => jset('fi_local_tasklists', localTaskLists);
+
   /* ---------- UI View State ---------- */
   const UI = {
     view: 'today',
     day: T0,
     habitView: 'list', // 'list' (TickTick) | 'heatmap' (FocusHero)
     habitSel: '',
-    taskList: 'today', // 'today' | 'week7' | 'all' | 'done' | listId
+    taskList: 'all', // 'all' | listId
+    taskTime: 'all', // 'all' | 'today' | 'week7' | 'done'
     taskSel: '',
     taskDoneOpen: true,
     calMode: 'month', // 'month' | 'week' | 'day'
@@ -1001,69 +1005,68 @@
     `;
   }
 
-  /* ---------- View: TickTick-Style 3-Column Tasks (image_2.png) ---------- */
+  /* ---------- View: 3-Column Tasks (Google Lists on Left + Pill Time Filter on Center Top) ---------- */
   function viewTasks() {
     const t = todayStr();
     const w7 = addDays(t, 7);
     const all = getAllTasks();
-    const openAll = all.filter(x => !x.done);
-    const doneAll = all.filter(x => x.done);
-
-    const todayCnt = openAll.filter(x => x.due && x.due <= t).length;
-    const week7Cnt = openAll.filter(x => x.due && x.due <= w7).length;
-
-    const lists = G.connected
-      ? G.taskLists
-      : [{ id: 'inbox', title: '收集箱' }];
+    const lists = G.connected ? G.taskLists : localTaskLists;
     const dotColors = ['#60a5fa', '#34d399', '#fb923c', '#f43f5e', '#a78bfa', '#facc15'];
 
-    let title = '今天';
-    let filtered = [];
-    if (UI.taskList === 'today') {
-      title = '今天';
-      filtered = all.filter(x => x.due && x.due <= t);
-    } else if (UI.taskList === 'week7') {
-      title = '未來 7 天';
-      filtered = all.filter(x => x.due && x.due <= w7);
-    } else if (UI.taskList === 'all') {
-      title = '收集箱 / 全部';
-      filtered = all;
-    } else if (UI.taskList === 'done') {
-      title = '已完成';
-      filtered = doneAll;
+    // Normalize legacy UI.taskList values
+    if (['today', 'week7', 'done'].includes(UI.taskList)) UI.taskList = 'all';
+
+    // Scope by selected Task List (left sidebar)
+    const listScoped = UI.taskList === 'all'
+      ? all
+      : all.filter(x => x.listId === UI.taskList);
+    const listObj = lists.find(l => l.id === UI.taskList);
+    const title = UI.taskList === 'all' ? '全部待辦' : (listObj?.title || '清單');
+
+    const openAll = all.filter(x => !x.done);
+    const openScoped = listScoped.filter(x => !x.done);
+    const doneScoped = listScoped.filter(x => x.done);
+
+    const cntAll = openScoped.length;
+    const cntToday = openScoped.filter(x => x.due && x.due <= t).length;
+    const cntWeek7 = openScoped.filter(x => x.due && x.due <= w7).length;
+    const cntDone = doneScoped.length;
+
+    let openList = [];
+    let doneList = [];
+    if (UI.taskTime === 'today') {
+      openList = openScoped.filter(x => x.due && x.due <= t);
+      doneList = doneScoped.filter(x => x.due && x.due <= t);
+    } else if (UI.taskTime === 'week7') {
+      openList = openScoped.filter(x => x.due && x.due <= w7);
+      doneList = doneScoped.filter(x => x.due && x.due <= w7);
+    } else if (UI.taskTime === 'done') {
+      openList = [];
+      doneList = doneScoped;
     } else {
-      const lObj = lists.find(l => l.id === UI.taskList);
-      title = lObj?.title || '清單';
-      filtered = all.filter(x => x.listId === UI.taskList);
+      openList = openScoped;
+      doneList = doneScoped;
     }
 
-    const openList = UI.taskList === 'done' ? [] : filtered.filter(x => !x.done);
-    const doneList = UI.taskList === 'done' ? filtered : filtered.filter(x => x.done);
     const selTask = all.find(x => x.id === UI.taskSel) || openList[0] || doneList[0] || null;
 
     return `
       <div class="page-head">
         <div>
           <h1>待辦清單</h1>
-          <p>${G.connected ? '即時同步 Google Tasks 所有分類清單' : '本機待辦模式（可於動態島設定連接 Google Tasks）'}</p>
+          <p>${G.connected ? '即時同步 Google Tasks 所有分類清單，支援新增清單' : '本機待辦模式（可於動態島設定連接 Google Tasks）'}</p>
         </div>
       </div>
 
       <div class="tt-task-layout">
-        <!-- 左欄：智慧清單 + Google Tasks 清單 -->
-        <aside class="card" style="padding:12px">
-          <div class="tt-list-nav">
-            <button class="tt-list-item${UI.taskList === 'today' ? ' on' : ''}" data-act="taskList" data-id="today">
-              ${ic('today', 'ic-sm')}<span class="sp">今天</span><span class="xs dim num">${todayCnt || ''}</span>
-            </button>
-            <button class="tt-list-item${UI.taskList === 'week7' ? ' on' : ''}" data-act="taskList" data-id="week7">
-              ${ic('cal', 'ic-sm')}<span class="sp">未來 7 天</span><span class="xs dim num">${week7Cnt || ''}</span>
-            </button>
+        <!-- 左欄：Google Tasks 分類清單 + 新增清單 -->
+        <aside class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">
+          <div class="tt-list-nav" style="flex:1">
             <button class="tt-list-item${UI.taskList === 'all' ? ' on' : ''}" data-act="taskList" data-id="all">
-              ${ic('tasks', 'ic-sm')}<span class="sp">全部任務</span><span class="xs dim num">${openAll.length || ''}</span>
+              ${ic('tasks', 'ic-sm')}<span class="sp">全部清單</span><span class="xs dim num">${openAll.length || ''}</span>
             </button>
 
-            <div class="tt-list-sec">清單</div>
+            <div class="tt-list-sec">我的清單（${lists.length}）</div>
             ${lists.map((l, idx) => {
               const cnt = openAll.filter(x => x.listId === l.id).length;
               return `<button class="tt-list-item${UI.taskList === l.id ? ' on' : ''}" data-act="taskList" data-id="${esc(l.id)}">
@@ -1072,25 +1075,28 @@
                 <span class="xs dim num">${cnt || ''}</span>
               </button>`;
             }).join('')}
-
-            <div class="tt-list-sec">其他</div>
-            <button class="tt-list-item${UI.taskList === 'done' ? ' on' : ''}" data-act="taskList" data-id="done">
-              ${ic('check', 'ic-sm')}<span class="sp">已完成</span><span class="xs dim num">${doneAll.length || ''}</span>
-            </button>
           </div>
+          <button class="btn-sec" style="width:100%;justify-content:center" data-act="modal" data-id="tasklist">${ic('plus', 'ic-sm')}新增清單</button>
         </aside>
 
-        <!-- 中欄：任務列表 + 快速添加 + 折疊已完成 -->
+        <!-- 中欄：頂部膠囊篩選（全部 / 今天 / 未來 7 天 / 已完成）+ 任務列表 -->
         <section class="card" style="min-height:520px">
-          <div class="card-head">
+          <div class="card-head" style="margin-bottom:10px">
             <h2>${esc(title)}</h2>
             <span class="xs dim num">${openList.length} 項進行中</span>
           </div>
 
-          ${UI.taskList !== 'done' ? `
+          <div class="tk-pill-bar">
+            <button class="tk-pill-chip${UI.taskTime === 'all' ? ' on' : ''}" data-act="taskTime" data-id="all">全部 <span class="num">${cntAll}</span></button>
+            <button class="tk-pill-chip${UI.taskTime === 'today' ? ' on' : ''}" data-act="taskTime" data-id="today">今天 <span class="num">${cntToday}</span></button>
+            <button class="tk-pill-chip${UI.taskTime === 'week7' ? ' on' : ''}" data-act="taskTime" data-id="week7">未來 7 天 <span class="num">${cntWeek7}</span></button>
+            <button class="tk-pill-chip${UI.taskTime === 'done' ? ' on' : ''}" data-act="taskTime" data-id="done">已完成 <span class="num">${cntDone}</span></button>
+          </div>
+
+          ${UI.taskTime !== 'done' ? `
             <form id="ttTaskAddForm" class="row" style="margin-bottom:12px">
               <input id="ttTaskIn" class="journal-in" placeholder="＋ 添加任務到「${esc(title)}」（Enter）" autocomplete="off">
-              <input id="ttTaskDate" type="date" class="btn-sec" style="width:132px" value="${UI.taskList === 'today' ? t : ''}">
+              <input id="ttTaskDate" type="date" class="btn-sec" style="width:132px" value="${UI.taskTime === 'today' ? t : ''}">
               <button type="submit" class="btn-pri sm">新增</button>
             </form>
           ` : ''}
@@ -2087,7 +2093,7 @@
         <section class="card">
           <div class="card-head"><h2>關於 Focus Island</h2></div>
           <div class="set-row">
-            <div><div style="font-weight:600">Focus Island v0.5.8</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
+            <div><div style="font-weight:600">Focus Island v0.5.9</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
             <button class="btn-sec" data-act="checkUpd">檢查更新</button>
           </div>
           <div class="set-row">
@@ -2361,6 +2367,15 @@
             <label class="field">目標天數<input name="goal" type="number" min="1" value="30" required></label>
           </div>
           <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">新增紀錄</button></div>
+        </form>
+      `;
+    } else if (type === 'tasklist') {
+      card.innerHTML = `
+        <h2 style="font-size:17px">新增待辦清單</h2>
+        <form id="modalForm" data-mtype="tasklist" class="grid">
+          <label class="field">清單名稱<input name="title" required placeholder="例如：工作 / 課業 / 採購清單"></label>
+          <div class="xs dim">${G.connected ? '將同步建立至你的 Google Tasks 帳號' : '將於本機建立新的待辦清單分類'}</div>
+          <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">建立清單</button></div>
         </form>
       `;
     }
@@ -3127,10 +3142,10 @@
       e.preventDefault();
       const inp = $('#ttTaskIn');
       const text = (inp?.value || '').trim();
-      const due = $('#ttTaskDate')?.value || (UI.taskList === 'today' ? todayStr() : '');
+      const due = $('#ttTaskDate')?.value || (UI.taskTime === 'today' ? todayStr() : '');
       if (!text) return;
       inp.value = '';
-      const isCustomList = !['today', 'week7', 'all', 'done'].includes(UI.taskList);
+      const isCustomList = UI.taskList !== 'all' && !['today', 'week7', 'done'].includes(UI.taskList);
       if (G.connected) {
         const listId = isCustomList ? UI.taskList : G.defaultListId;
         try {
@@ -3145,7 +3160,9 @@
           showToast('新增失敗：' + err);
         }
       } else {
-        localTodos.unshift({ id: uid(), listId: isCustomList ? UI.taskList : 'inbox', text, due, dueTime: '', done: false });
+        const lid = isCustomList ? UI.taskList : (localTaskLists[0]?.id || 'inbox');
+        const lObj = localTaskLists.find(l => l.id === lid);
+        localTodos.unshift({ id: uid(), listId: lid, listTitle: lObj?.title || '收集箱', text, due, dueTime: '', done: false });
         saveLocalTodos();
         showToast(`已新增任務：${text}`);
       }
@@ -3300,6 +3317,28 @@
           });
           saveDB();
           showToast(`已新增連續紀錄「${name}」`);
+        }
+      } else if (type === 'tasklist') {
+        const title = String(fd.get('title') || '').trim();
+        if (title) {
+          if (G.connected) {
+            try {
+              const created = await invoke('google_create_task_list', { title });
+              if (created && created.id) {
+                G.taskLists.push(created);
+                UI.taskList = created.id;
+                showToast(`已建立 Google Tasks 清單「${created.title}」`);
+              }
+            } catch (err) {
+              showToast('建立清單失敗：' + err);
+            }
+          } else {
+            const nl = { id: uid(), title };
+            localTaskLists.push(nl);
+            saveLocalTaskLists();
+            UI.taskList = nl.id;
+            showToast(`已建立清單「${title}」`);
+          }
         }
       }
       closeModal();

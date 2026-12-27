@@ -501,6 +501,7 @@ pub fn run() {
             google::google_list_calendars,
             google::google_get_events,
             google::google_get_tasks,
+            google::google_create_task_list,
             google::google_add_task,
             google::google_toggle_task,
             google::google_update_task_notes,

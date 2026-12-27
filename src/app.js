@@ -410,7 +410,6 @@ const PAGES = [
   ['tasks', 'tasks', '待辦'],
   ['focus', 'focus', '專注'],
   ['water', 'droplet', '喝水'],
-  ['notify', 'bell', '通知'],
   ['cal', 'cal', '行程'],
   ['gemini', 'gemini', 'Gemini']
 ];
@@ -420,7 +419,6 @@ let isOpen = false;
 let isMini = false;
 let dashboardOpen = false;
 let lastActiveAt = Date.now();
-let notifAutoHoldUntil = 0;
 let isSetting = false;
 let setSec = 'general';
 let msgTxt = '', msgUntil = 0;
@@ -466,12 +464,13 @@ function addWater(delta) {
   render();
 }
 
-/* ---------- 動態島整合通知中心（App 提醒 + Windows 系統通知） ---------- */
+/* ---------- 動態島精簡通知橫幅（Nusa 風格：App 提醒 + Windows 系統通知） ---------- */
 let islandNotifs = [];
 let islandSnzOpenId = '';
-let notifFilter = 'all';
+let winToast = null;
+let winToastTimer = 0;
 let winNotif = { supported: true, access: 'unspecified', items: [], error: '' };
-const totalNotifCount = () => islandNotifs.length + (winNotif.items?.length || 0);
+const isToasting = () => islandNotifs.length > 0 || !!winToast;
 
 function touchActivity() {
   lastActiveAt = Date.now();
@@ -486,7 +485,7 @@ function wakeFromMini() {
 }
 
 function checkAutoMinimize() {
-  if (isSetting || isOpen || hiddenByFullscreen) return;
+  if (isSetting || isOpen || hiddenByFullscreen || isToasting()) return;
   if (!SET.autoMinimize) {
     if (isMini) isMini = false;
     return;
@@ -551,22 +550,17 @@ function ringHtml() {
 function renderPill() {
   const d = new Date(), clk = `<b class="is-clock">${clockStr()}</b>`;
   const ne = nextUpcomingEvent();
-  const nCnt = totalNotifCount();
   let mid = '';
   if (lastDone && Date.now() < lastDone.until) {
     mid = `${ic('check', 'ic-sm')}<span class="is-txt">已完成「${esc(lastDone.text)}」</span><button class="is-undo-pill" data-is="undo">復原</button>`;
   } else if (msgTxt && Date.now() < msgUntil) {
     mid = `<span class="is-txt">${esc(msgTxt)}</span>`;
-  } else if (islandNotifs.length) {
-    mid = `${ic('bell', 'ic-sm')}<span class="is-txt">${esc(islandNotifs[0].title)}</span>`;
   } else if (pStarted()) {
     const col = P.mode === 'focus' ? '#f5f5f7' : '#a1a1aa';
     const label = P.mode === 'focus' ? (taskTitle(P.todoId) || '專注中') : PLABEL[P.mode];
     mid = `<span class="is-dot" style="background:${col}"></span><b class="is-num">${fmtClock(pLeft())}</b>${P.running ? '' : '<span class="is-dim">暫停</span>'}<span class="is-txt is-dim">${esc(label)}</span>`;
   } else if (ne && ne.start_ms - Date.now() <= 60 * 60e3) {
     mid = `${ic('cal', 'ic-sm')}<b class="is-num">${esc(ne.start)}</b><span class="is-txt">${esc(ne.title)}</span>`;
-  } else if (nCnt > 0) {
-    mid = `${ic('bell', 'ic-sm')}<span class="is-txt is-dim">${nCnt} 則通知</span>`;
   } else {
     mid = `<span class="is-txt is-dim">${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</span>`;
   }
@@ -576,11 +570,10 @@ function renderPill() {
 function renderCard() {
   const p = PAGES.find(x => x[0] === curTab) || PAGES[0];
   const d = new Date();
-  const nCnt = totalNotifCount();
   isH('isTitle', `${ic(p[1], 'ic-sm')}<span>${p[2]}</span>`);
   isH('isHeadR', `${G.connected ? `<button data-is="gsync" class="is-mini" title="立即同步 Google">${ic('refresh', 'ic-sm')}</button>` : ''}<span class="is-dim">週${WD[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}</span><b>${clockStr()}</b>${batHtml()}`);
   isH('isDock', PAGES.map(([k, icon, n]) =>
-    `<button data-is="tab" data-id="${k}" class="is-dk${k === curTab ? ' on' : ''}" title="${n}">${ic(icon)}${k === 'notify' && nCnt ? `<span class="is-dk-badge">${nCnt > 9 ? '9+' : nCnt}</span>` : ''}</button>`
+    `<button data-is="tab" data-id="${k}" class="is-dk${k === curTab ? ' on' : ''}" title="${n}">${ic(icon)}</button>`
   ).join('') + `<span class="is-dk-sep"></span><button data-is="dash" class="is-dk" title="開啟主視窗 (Alt+Shift+D)">${ic('dashboard')}</button><button data-is="set" class="is-dk" title="設定">${ic('settings')}</button>`);
 
   document.querySelectorAll('#isCard .is-pane').forEach(el => el.classList.toggle('on', el.dataset.pane === curTab));
@@ -588,7 +581,6 @@ function renderCard() {
   else if (curTab === 'tasks') pgTasks();
   else if (curTab === 'focus') pgFocus();
   else if (curTab === 'water') pgWater();
-  else if (curTab === 'notify') pgNotify();
   else if (curTab === 'cal') pgCal();
   else if (curTab === 'gemini') pgGemini();
 
@@ -790,86 +782,103 @@ function pgWater() {
 }
 
 function fmtNotifTime(ms) {
-  if (!ms) return '';
+  if (!ms) return 'now';
+  if (Math.abs(Date.now() - ms) < 65e3) return 'now';
   const d = new Date(ms);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function pgNotify() {
-  const appCnt = islandNotifs.length;
-  const winCnt = winNotif.items?.length || 0;
-  const showApp = notifFilter === 'all' || notifFilter === 'app';
-  const showWin = notifFilter === 'all' || notifFilter === 'win';
-  const kindMap = { cal: '行程提醒', task: '待辦提醒', habit: '習慣提醒', pomo: '番茄鐘' };
+const TOAST_PALETTE = ['#6366f1', '#0ea5e9', '#10b981', '#f97316', '#ec4899', '#8b5cf6', '#eab308'];
+function toastAppColor(name) {
+  const s = String(name || '');
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  return TOAST_PALETTE[Math.abs(h) % TOAST_PALETTE.length];
+}
 
-  const permHtml = winNotif.supported && winNotif.access !== 'allowed'
-    ? `<div class="nt-perm">
-        <span class="grow">${winNotif.access === 'denied' ? 'Windows 通知權限未開啟，請到系統設定允許存取' : '啟用後可直接在動態島查看所有 Windows 系統通知'}</span>
-        ${winNotif.access === 'denied'
-          ? `<button class="nt-btn pri" data-is="openWinNotifSet">開啟系統設定</button>`
-          : `<button class="nt-btn pri" data-is="reqWinNotif">啟用讀取</button>`}
-      </div>`
-    : '';
-
-  const appHtml = showApp ? islandNotifs.map(n => {
+function renderToast() {
+  const n = islandNotifs[0];
+  if (n) {
+    const kindIcon = { cal: 'cal', task: 'tasks', habit: 'habit', pomo: 'focus' }[n.kind] || 'bell';
+    const kindLabel = { cal: '行程提醒', task: '待辦提醒', habit: '習慣提醒', pomo: '番茄鐘' }[n.kind] || '提醒';
     const showDone = !!(n.task_id || n.kind === 'task' || n.kind === 'habit');
     const snzOpen = islandSnzOpenId === n.id;
-    return `
-      <div class="nt-item app-rem">
-        <div class="nt-top">
-          <span class="nt-tag">${esc(kindMap[n.kind] || '應用提醒')}</span>
-          ${n.time_label ? `<span>· ${esc(n.time_label)}</span>` : ''}
-          <span class="grow"></span>
-          <button class="is-mini" data-is="ntDismiss" data-id="${esc(n.id)}" title="關閉">${ic('close', 'ic-sm')}</button>
-        </div>
-        <div class="nt-title">${esc(n.title)}</div>
-        ${n.body ? `<div class="nt-body">${esc(n.body)}</div>` : ''}
-        <div class="nt-acts">
-          ${showDone ? `<button class="nt-btn pri" data-is="ntDone" data-id="${esc(n.id)}">${n.kind === 'habit' ? '完成打卡' : '標記完成'}</button>` : `<button class="nt-btn pri" data-is="ntDismiss" data-id="${esc(n.id)}">知道了</button>`}
-          <button class="nt-btn" data-is="ntSnzToggle" data-id="${esc(n.id)}">稍後提醒 ${snzOpen ? '▴' : '▾'}</button>
-        </div>
-        ${snzOpen ? `
-          <div class="nt-snz-grid">
-            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="5m">5分後</button>
-            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="15m">15分後</button>
-            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="30m">30分後</button>
-            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="1h">1小時後</button>
-            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="3h">3小時後</button>
-            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="afternoon">今天下午</button>
-            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="tomorrow">明天早上</button>
-          </div>
-        ` : ''}
-      </div>
-    `;
-  }).join('') : '';
+    const moreBadge = islandNotifs.length > 1 ? ` +${islandNotifs.length - 1}` : '';
+    const timeTxt = (n.time_label ? n.time_label.replace(/^今天,\s*/, '') : 'now') + moreBadge;
 
-  const winHtml = showWin ? (winNotif.items || []).slice(0, 20).map(w => `
-    <div class="nt-item">
-      <div class="nt-top">
-        <span class="nt-win-tag">${esc(w.app || 'Windows')}</span>
-        ${w.created_ms ? `<span>· ${fmtNotifTime(w.created_ms)}</span>` : ''}
+    isH('isToast', `
+      <div class="nt-nusa-row" data-is="ntSnzToggle" data-id="${esc(n.id)}">
+        <div class="nt-nusa-ic" style="--nt-bg:${getDashAccentHex()}">${ic(kindIcon, 'ic-sm')}</div>
+        <div class="nt-nusa-mid">
+          <div class="nt-nusa-title">${esc(n.title)}</div>
+          <div class="nt-nusa-body">${esc(n.body || kindLabel)}</div>
+        </div>
+        <div class="nt-nusa-time">${esc(timeTxt)}</div>
+      </div>
+      <div class="nt-acts">
+        ${showDone
+          ? `<button class="nt-btn pri" data-is="ntDone" data-id="${esc(n.id)}">${n.kind === 'habit' ? '完成打卡' : '標記完成'}</button>`
+          : `<button class="nt-btn pri" data-is="ntDismiss" data-id="${esc(n.id)}">知道了</button>`}
+        <button class="nt-btn" data-is="ntSnzToggle" data-id="${esc(n.id)}">稍後提醒 ${snzOpen ? '▴' : '▾'}</button>
         <span class="grow"></span>
-        <button class="is-mini" data-is="winNotifDel" data-id="${w.id}" title="從 Windows 通知中心清除">${ic('close', 'ic-sm')}</button>
+        <button class="is-mini" data-is="ntDismiss" data-id="${esc(n.id)}" title="關閉">${ic('close', 'ic-sm')}</button>
       </div>
-      <div class="nt-title">${esc(w.title)}</div>
-      ${w.body ? `<div class="nt-body">${esc(w.body)}</div>` : ''}
-    </div>
-  `).join('') : '';
+      ${snzOpen ? `
+        <div class="nt-snz-grid">
+          <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="5m">5分後</button>
+          <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="15m">15分後</button>
+          <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="30m">30分後</button>
+          <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="1h">1小時後</button>
+          <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="3h">3小時後</button>
+          <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="afternoon">今天下午</button>
+          <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="tomorrow">明天早上</button>
+        </div>
+      ` : ''}
+    `);
+    return;
+  }
 
-  const listBody = (appHtml + winHtml) || '<div class="is-empty" style="padding:18px 0">目前沒有任何通知</div>';
+  if (winToast) {
+    const app = String(winToast.app || 'Windows').trim();
+    const title = String(winToast.title || app || '通知').trim();
+    const body = String(winToast.body || (app && app !== title ? app : '')).trim();
+    const initial = (app || title).replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 1).toUpperCase();
+    const bg = toastAppColor(app || title);
+    isH('isToast', `
+      <div class="nt-nusa-row" data-is="ntWinDismiss" title="點擊關閉">
+        <div class="nt-nusa-ic" style="--nt-bg:${bg}">${initial ? esc(initial) : ic('bell', 'ic-sm')}</div>
+        <div class="nt-nusa-mid">
+          <div class="nt-nusa-title">${esc(title)}</div>
+          ${body ? `<div class="nt-nusa-body">${esc(body)}</div>` : ''}
+        </div>
+        <div class="nt-nusa-time">${esc(fmtNotifTime(winToast.created_ms))}</div>
+      </div>
+    `);
+  }
+}
 
-  isH('isNotif', `
-    <div class="nt-bar">
-      <button class="nt-chip${notifFilter === 'all' ? ' on' : ''}" data-is="ntFilter" data-id="all">全部 ${appCnt + winCnt}</button>
-      <button class="nt-chip${notifFilter === 'app' ? ' on' : ''}" data-is="ntFilter" data-id="app">提醒 ${appCnt}</button>
-      <button class="nt-chip${notifFilter === 'win' ? ' on' : ''}" data-is="ntFilter" data-id="win">Windows ${winCnt}</button>
-      <span class="grow"></span>
-      <button class="is-mini" data-is="winNotifRefresh" title="重新讀取 Windows 通知">${ic('refresh', 'ic-sm')}</button>
-      ${appCnt + winCnt > 0 ? `<button class="nt-chip" data-is="ntClearAll" title="清空全部通知">清空</button>` : ''}
-    </div>
-    ${permHtml}
-    <div class="nt-list">${listBody}</div>
-  `);
+function showWinToast(item) {
+  if (!item || isSetting || dashboardOpen) return;
+  winToast = item;
+  clearTimeout(winToastTimer);
+  winToastTimer = setTimeout(() => dismissWinToast(), 6000);
+  isMini = false;
+  isOpen = false;
+  lastActiveAt = Date.now();
+  leaveTicks = 0;
+  applyLook();
+  render();
+  fitBounds(true);
+}
+
+function dismissWinToast() {
+  clearTimeout(winToastTimer);
+  winToastTimer = 0;
+  if (!winToast) return;
+  winToast = null;
+  lastActiveAt = Date.now();
+  render();
+  fitBounds(true);
 }
 
 function pgCal() {
@@ -1012,10 +1021,10 @@ function renderSettings() {
           <button data-s="screen" data-v="cursor" class="${SET.screen === 'cursor' ? 'on' : ''}">跟隨滑鼠</button>
         </div></div>
       </div>
-      <div class="st-h">動態島通知中心</div>
+      <div class="st-h">動態島通知橫幅</div>
       <div class="st-grp">
-        <div class="st-row"><div class="grow">收到 Windows 通知時自動展開動態島<div class="st-sub">${winStatusTxt}</div></div><label class="st-sw"><input type="checkbox" data-chk="winNotifPopup" ${SET.winNotifPopup ? 'checked' : ''}><i></i></label></div>
-        <div class="st-row"><div class="grow">Windows 通知存取權限<div class="st-sub">讀取其他 App 的 Windows 通知並顯示於「通知」分頁</div></div>
+        <div class="st-row"><div class="grow">收到 Windows 通知時以精簡橫幅彈出<div class="st-sub">${winStatusTxt}</div></div><label class="st-sw"><input type="checkbox" data-chk="winNotifPopup" ${SET.winNotifPopup ? 'checked' : ''}><i></i></label></div>
+        <div class="st-row"><div class="grow">Windows 通知存取權限<div class="st-sub">授權後可將其他 App 通知以精簡黑膠囊顯示於螢幕頂部</div></div>
           <div style="display:flex;gap:6px">
             <button type="button" class="st-btn" id="reqWinNotifBtn">授權讀取</button>
             <button type="button" class="st-btn" id="testNotifyBtn">測試通知</button>
@@ -1110,7 +1119,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.5.8</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.5.9</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -1158,23 +1167,18 @@ function computeSnoozeMs(opt) {
   }
   return 10 * 60e3;
 }
-function popIslandToNotify(holdMs = 8000) {
-  if (isSetting || dashboardOpen) return;
-  curTab = 'notify';
-  isMini = false;
-  notifAutoHoldUntil = Date.now() + holdMs;
-  lastActiveAt = Date.now();
-  leaveTicks = 0;
-  isOpen = true;
-  applyLook();
-  render();
-  fitBounds(true);
-}
 function pushIslandNotif(payload) {
   if (!payload || !payload.title) return;
   if (islandNotifs.some(x => x.id === payload.id)) return;
   islandNotifs.unshift(payload);
-  popIslandToNotify(10000);
+  if (isSetting || dashboardOpen) return;
+  isMini = false;
+  isOpen = false;
+  lastActiveAt = Date.now();
+  leaveTicks = 0;
+  applyLook();
+  render();
+  fitBounds(true);
 }
 async function refreshWinNotifs(requestAccess = false) {
   try {
@@ -1182,7 +1186,6 @@ async function refreshWinNotifs(requestAccess = false) {
     if (snap) {
       winNotif = snap;
       if (isSetting && setSec === 'general') renderSettings();
-      render();
     }
   } catch (_) {}
 }
@@ -1192,13 +1195,14 @@ async function fitBounds(force = false, cursor = null) {
   if (!monitors.length) monitors = (await invoke('get_monitors')) || [];
   const m = pickMonitor(cursor);
   if (!m) return;
-  const miniActive = !isOpen && isMini;
-  const el = isOpen ? $('isCard') : miniActive ? $('isMiniBar') : $('isPill');
+  const toastActive = isToasting();
+  const miniActive = !toastActive && !isOpen && isMini;
+  const el = toastActive ? $('isToast') : isOpen ? $('isCard') : miniActive ? $('isMiniBar') : $('isPill');
   const z = ({ '100': 1, '115': 1.15, '130': 1.3 }[SET.size] || 1);
-  const earPadX = !miniActive && SET.style === 'classic' ? 36 : 0;
+  const earPadX = !miniActive && SET.style === 'classic' ? (toastActive ? 32 : 36) : 0;
   const padY = !miniActive && SET.style === 'floating' ? 8 : 0;
-  const rawW = el.offsetWidth || (miniActive ? 116 : isOpen ? 420 : 180);
-  const rawH = el.offsetHeight || (miniActive ? 6 : isOpen ? 224 : 34);
+  const rawW = el.offsetWidth || (toastActive ? 368 : miniActive ? 116 : isOpen ? 420 : 180);
+  const rawH = el.offsetHeight || (toastActive ? 56 : miniActive ? 6 : isOpen ? 224 : 34);
   const w = Math.ceil((rawW + earPadX) * z);
   const h = Math.ceil((rawH + padY) * z);
   const b = { x: Math.round(m.x + (m.width - w) / 2), y: Math.round(m.y), width: w, height: h };
@@ -1211,7 +1215,6 @@ function setOpen(o) {
   if (o === isOpen) return;
   isOpen = o;
   isMini = false;
-  if (!o) notifAutoHoldUntil = 0;
   lastActiveAt = Date.now();
   leaveTicks = 0;
   render();
@@ -1224,7 +1227,7 @@ const isTyping = () => {
 };
 
 async function tickHover() {
-  if (isSetting || hiddenByFullscreen || dashboardOpen) return;
+  if (isSetting || hiddenByFullscreen || dashboardOpen || isToasting()) return;
   const c = await invoke('get_cursor_pos');
   if (!c || !curBounds) return;
   const r = curBounds;
@@ -1245,8 +1248,7 @@ async function tickHover() {
     }
   } else {
     touchActivity();
-    const holdPersistent = (curTab === 'notify' && islandNotifs.length > 0) || Date.now() < notifAutoHoldUntil;
-    if (inside || isTyping() || holdPersistent) leaveTicks = 0;
+    if (inside || isTyping()) leaveTicks = 0;
     else if (++leaveTicks >= 4) setOpen(false);
   }
 }
@@ -1267,13 +1269,16 @@ async function tickFullscreen() {
 
 function render() {
   if (isSetting || dashboardOpen) return;
-  const miniActive = !isOpen && isMini;
+  const toastActive = isToasting();
+  const miniActive = !toastActive && !isOpen && isMini;
   const root = $('island');
-  root.classList.toggle('open', isOpen);
+  root.classList.toggle('toasting', toastActive);
+  root.classList.toggle('open', !toastActive && isOpen);
   root.classList.toggle('mini', miniActive);
-  if (miniActive) renderMiniBar();
+  if (toastActive) renderToast();
+  else if (miniActive) renderMiniBar();
   else renderPill();
-  if (isOpen) renderCard();
+  if (!toastActive && isOpen) renderCard();
   fitBounds(false);
 }
 
@@ -1428,9 +1433,9 @@ $('island').addEventListener('click', async e => {
       if (delta) addWater(delta);
       return;
     }
-    case 'ntFilter':
-      notifFilter = id || 'all';
-      break;
+    case 'ntWinDismiss':
+      dismissWinToast();
+      return;
     case 'ntSnzToggle':
       islandSnzOpenId = islandSnzOpenId === id ? '' : id;
       break;
@@ -1483,27 +1488,6 @@ $('island').addEventListener('click', async e => {
     case 'ntDismiss':
       islandNotifs = islandNotifs.filter(x => x.id !== id);
       if (islandSnzOpenId === id) islandSnzOpenId = '';
-      break;
-    case 'reqWinNotif':
-      refreshWinNotifs(true);
-      return;
-    case 'openWinNotifSet':
-      invoke('open_win_notif_settings').catch(() => {});
-      return;
-    case 'winNotifRefresh':
-      refreshWinNotifs(false);
-      return;
-    case 'winNotifDel': {
-      const nid = parseInt(id, 10);
-      winNotif.items = (winNotif.items || []).filter(x => x.id !== nid);
-      if (Number.isFinite(nid)) invoke('win_notif_remove', { id: nid }).catch(() => {});
-      break;
-    }
-    case 'ntClearAll':
-      islandNotifs = [];
-      islandSnzOpenId = '';
-      winNotif.items = [];
-      invoke('win_notif_clear').catch(() => {});
       break;
   }
   render();
@@ -1624,7 +1608,7 @@ $('isSet').addEventListener('click', async e => {
   }
   if (e.target.id === 'testNotifyBtn') {
     await closeSettings();
-    sysNotify('測試動態島通知', '所有提醒與 Windows 通知皆會整合於動態島「通知」分頁並自動彈出！', { kind: 'task' });
+    sysNotify('測試動態島通知', '所有提醒與 Windows 通知皆會以精簡膠囊橫幅於頂部彈出！', { kind: 'task' });
     return;
   }
   if (e.target.id === 'updCheckBtn') { checkUpdate(true); return; }
@@ -1717,6 +1701,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (pomoEditing) commitPomoEdit(false);
     else if (isSetting) closeSettings();
+    else if (islandSnzOpenId) { islandSnzOpenId = ''; render(); }
+    else if (winToast) dismissWinToast();
     else if (isOpen) setOpen(false);
   }
 });
@@ -1781,27 +1767,24 @@ function checkHabitReminders() {
 
 /* ---------- 系統列 & 全域快捷鍵與 Windows 通知事件 ---------- */
 listen('island-notify', ev => pushIslandNotif(ev.payload));
-listen('island-notify-clear', () => { islandNotifs = []; islandSnzOpenId = ''; render(); fitBounds(true); });
+listen('island-notify-clear', () => { islandNotifs = []; islandSnzOpenId = ''; dismissWinToast(); render(); fitBounds(true); });
 listen('win-notif-sync', ev => {
   if (ev.payload) {
     winNotif = ev.payload;
     if (isSetting && setSec === 'general') renderSettings();
-    render();
   }
 });
 listen('win-notif-new', ev => {
   const arr = Array.isArray(ev.payload) ? ev.payload : [];
   if (!arr.length) return;
   if (SET.winNotifPopup !== false) {
-    popIslandToNotify(7500);
-  } else {
-    render();
+    showWinToast(arr[0]);
   }
 });
 listen('tray-pomo-toggle', () => pStartPause());
 listen('shortcut-pomo-toggle', () => pStartPause());
-listen('tray-island-toggle', () => { if (isSetting) closeSettings(); else setOpen(!isOpen); });
-listen('shortcut-island-toggle', () => { if (isSetting) closeSettings(); else setOpen(!isOpen); });
+listen('tray-island-toggle', () => { if (isSetting) closeSettings(); else { dismissWinToast(); setOpen(!isOpen); } });
+listen('shortcut-island-toggle', () => { if (isSetting) closeSettings(); else { dismissWinToast(); setOpen(!isOpen); } });
 listen('tray-open-settings', () => openSettings('general'));
 listen('notify-task-done', ev => {
   const { taskId, listId } = ev.payload || {};
