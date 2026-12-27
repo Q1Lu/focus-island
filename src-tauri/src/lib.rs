@@ -1,4 +1,5 @@
 mod google;
+mod win_notify;
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -150,7 +151,7 @@ fn notify_done_event(app: AppHandle, task_id: String, list_id: String) -> Result
 }
 
 #[tauri::command]
-fn is_dashboard_open() -> bool {
+pub(crate) fn is_dashboard_open() -> bool {
     DASHBOARD_OPEN.load(Ordering::SeqCst)
 }
 
@@ -500,11 +501,17 @@ pub fn run() {
             google::google_toggle_task,
             google::google_update_task_notes,
             google::google_log_pomo,
-            google::open_external_url
+            google::open_external_url,
+            win_notify::win_notif_list,
+            win_notify::win_notif_request_access,
+            win_notify::win_notif_remove,
+            win_notify::win_notif_clear,
+            win_notify::open_win_notif_settings
         ])
         .setup(|app| {
             setup_tray(app)?;
             setup_shortcuts(app);
+            win_notify::spawn_poller(app.handle().clone());
             if let Some(dash) = app.get_webview_window("dashboard") {
                 let app_handle = app.handle().clone();
                 dash.on_window_event(move |event| {

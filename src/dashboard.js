@@ -592,10 +592,15 @@
       else evGroups.EVENING.push(e);
     }
 
-    // Water
-    const waterHabit = DB.habits.find(h => h.id === 'water');
-    const waterNow = waterHabit ? habVal(d, waterHabit) : (DB.habitLogs[d]?.water || 0);
-    const waterGoal = waterHabit ? waterHabit.goal : 8;
+    // Water (synced with Dynamic Island Water page & settings)
+    const isSet = jget('fi_set', {});
+    const waterLogs = jget('fi_water_logs', {});
+    const waterGoal = Math.max(1, Number(isSet.waterGoal) || 2000);
+    const waterStep = Math.max(1, Number(isSet.waterStep) || 250);
+    const waterUnit = isSet.waterUnit || 'ml';
+    const waterNow = typeof waterLogs[d] === 'number' ? waterLogs[d] : (DB.habitLogs[d]?.water || 0);
+    const waterDotCount = Math.max(1, Math.min(10, Math.ceil(waterGoal / waterStep)));
+    const waterDotsDone = Math.round((waterNow / waterGoal) * waterDotCount);
 
     // Sleep 7-day bars
     const sleepVal = DB.sleep[d] ?? 7.5;
@@ -733,15 +738,15 @@
           <!-- Row 1: WATER + SLEEP + MOVE -->
           <div class="nap-row-3">
             <section class="nap-card">
-              <div class="nap-lbl"><span>WATER</span><span class="xs dim">喝水</span></div>
+              <div class="nap-lbl"><span>WATER</span><span class="xs dim">喝水（${esc(waterUnit)}）</span></div>
               <div class="row" style="margin-top:2px">
                 <div class="water-cup"><i style="height:${Math.min(100, Math.round((waterNow / waterGoal) * 100))}%"></i></div>
                 <div class="sp">
-                  <div class="num" style="font-size:26px;font-weight:900;line-height:1">${waterNow}<span class="sm dim">/${waterGoal}</span></div>
-                  <div class="nap-water-dots">${Array.from({ length: waterGoal }, (_, i) => `<i class="${i < waterNow ? 'on' : ''}"></i>`).join('')}</div>
+                  <div class="num" style="font-size:22px;font-weight:900;line-height:1.05">${waterNow}<span class="xs dim">/${waterGoal}</span></div>
+                  <div class="nap-water-dots">${Array.from({ length: waterDotCount }, (_, i) => `<i class="${i < waterDotsDone ? 'on' : ''}"></i>`).join('')}</div>
                   <div class="row" style="gap:6px">
-                    <button class="nap-step-btn" data-act="water" data-id="-1">−</button>
-                    <button class="nap-step-btn pri" data-act="water" data-id="1">＋</button>
+                    <button class="nap-step-btn" data-act="water" data-id="${-waterStep}">−${waterStep}</button>
+                    <button class="nap-step-btn pri" data-act="water" data-id="${waterStep}">＋${waterStep}</button>
                   </div>
                 </div>
               </div>
@@ -2017,6 +2022,18 @@
             <div><div style="font-weight:600">全螢幕自動隱藏</div><div class="xs dim">看影片或玩遊戲時自動收起</div></div>
             <label class="set-sw"><input type="checkbox" data-ischk="autoHideFullscreen" ${isSet.autoHideFullscreen ? 'checked' : ''}><i></i></label>
           </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">收到 Windows 通知時自動展開動態島</div><div class="xs dim">整合顯示於動態島「通知」分頁</div></div>
+            <label class="set-sw"><input type="checkbox" data-ischk="winNotifPopup" ${isSet.winNotifPopup !== false ? 'checked' : ''}><i></i></label>
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">每日喝水目標（${esc(isSet.waterUnit || 'ml')}）</div><div class="xs dim">同步套用於動態島喝水分頁與首頁水杯</div></div>
+            <input type="number" min="1" max="20000" class="sheet-in num" style="width:88px;text-align:right" value="${isSet.waterGoal || 2000}" data-isnum="waterGoal">
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">每次喝水增加量（${esc(isSet.waterUnit || 'ml')}）</div><div class="xs dim">按一次「＋喝水」增加的水量</div></div>
+            <input type="number" min="1" max="5000" class="sheet-in num" style="width:88px;text-align:right" value="${isSet.waterStep || 250}" data-isnum="waterStep">
+          </div>
         </section>
       `;
     } else if (UI.setTab === 'sync') {
@@ -2070,7 +2087,7 @@
         <section class="card">
           <div class="card-head"><h2>關於 Focus Island</h2></div>
           <div class="set-row">
-            <div><div style="font-weight:600">Focus Island v0.5.7</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
+            <div><div style="font-weight:600">Focus Island v0.5.8</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
             <button class="btn-sec" data-act="checkUpd">檢查更新</button>
           </div>
           <div class="set-row">
@@ -2656,11 +2673,14 @@
         break;
       }
       case 'water': {
-        const h = DB.habits.find(x => x.id === 'water');
-        if (!h) break;
         const d = UI.day;
+        const wLogs = jget('fi_water_logs', {});
+        const cur = typeof wLogs[d] === 'number' ? wLogs[d] : (DB.habitLogs[d]?.water || 0);
+        const next = Math.max(0, cur + Number(id));
+        wLogs[d] = next;
+        jset('fi_water_logs', wLogs);
         DB.habitLogs[d] = DB.habitLogs[d] || {};
-        DB.habitLogs[d].water = Math.max(0, (DB.habitLogs[d].water || 0) + Number(id));
+        DB.habitLogs[d].water = next;
         saveDB();
         render();
         break;

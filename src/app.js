@@ -37,7 +37,9 @@ const SVG_PATHS = {
   check: '<path d="M20 6L9 17l-5-5"/>',
   close: '<path d="M18 6L6 18M6 6l12 12"/>',
   power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>',
-  dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'
+  dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  droplet: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>'
 };
 const ic = (name, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${SVG_PATHS[name] || ''}</svg>`;
 
@@ -57,7 +59,10 @@ const SET = Object.assign({
   longMin: 15,
   every: 4,
   sound: true,
-  logPomoToCal: false,
+  waterGoal: 2000,
+  waterStep: 250,
+  waterUnit: 'ml',
+  winNotifPopup: true,
   calIds: null,          // null = 尚未自訂（首次自動全選非提醒日曆）
   taskListIds: null,     // null = 全部清單
   activeTaskList: 'all', // Tasks 分頁目前檢視的分類（'all' 或 listId）
@@ -404,6 +409,8 @@ const PAGES = [
   ['today', 'today', '今天'],
   ['tasks', 'tasks', '待辦'],
   ['focus', 'focus', '專注'],
+  ['water', 'droplet', '喝水'],
+  ['notify', 'bell', '通知'],
   ['cal', 'cal', '行程'],
   ['gemini', 'gemini', 'Gemini']
 ];
@@ -413,11 +420,58 @@ let isOpen = false;
 let isMini = false;
 let dashboardOpen = false;
 let lastActiveAt = Date.now();
+let notifAutoHoldUntil = 0;
 let isSetting = false;
 let setSec = 'general';
 let msgTxt = '', msgUntil = 0;
 let BAT = null;
 navigator.getBattery?.().then(b => { BAT = b; }).catch(() => {});
+
+/* ---------- 喝水共享資料（與儀表板首頁雙向同步） ---------- */
+function getTodayWater() {
+  const d = todayStr();
+  const logs = jget('fi_water_logs', {});
+  if (typeof logs[d] === 'number') return logs[d];
+  const db = jget('fi_dash_v2', null);
+  return Number(db?.habitLogs?.[d]?.water || 0);
+}
+function syncWaterGoalToDash() {
+  const db = jget('fi_dash_v2', null);
+  if (!db || !Array.isArray(db.habits)) return;
+  const wh = db.habits.find(h => h.id === 'water');
+  if (wh) {
+    wh.goal = Math.max(1, Number(SET.waterGoal) || 2000);
+    wh.step = Math.max(1, Number(SET.waterStep) || 250);
+    wh.unit = SET.waterUnit || 'ml';
+    jset('fi_dash_v2', db);
+  }
+}
+function addWater(delta) {
+  const d = todayStr();
+  const logs = jget('fi_water_logs', {});
+  const next = Math.max(0, getTodayWater() + delta);
+  logs[d] = next;
+  jset('fi_water_logs', logs);
+  const db = jget('fi_dash_v2', null);
+  if (db) {
+    db.habitLogs = db.habitLogs || {};
+    db.habitLogs[d] = db.habitLogs[d] || {};
+    db.habitLogs[d].water = next;
+    jset('fi_dash_v2', db);
+  }
+  const goal = Math.max(1, Number(SET.waterGoal) || 2000);
+  if (delta > 0 && next >= goal && next - delta < goal) {
+    flash(`喝水達標 ${next}/${goal} ${SET.waterUnit || 'ml'}！`, 3500);
+  }
+  render();
+}
+
+/* ---------- 動態島整合通知中心（App 提醒 + Windows 系統通知） ---------- */
+let islandNotifs = [];
+let islandSnzOpenId = '';
+let notifFilter = 'all';
+let winNotif = { supported: true, access: 'unspecified', items: [], error: '' };
+const totalNotifCount = () => islandNotifs.length + (winNotif.items?.length || 0);
 
 function touchActivity() {
   lastActiveAt = Date.now();
@@ -469,6 +523,7 @@ function applyLook() {
   const r = document.documentElement;
   r.style.setProperty('--isz', ({ '100': 1, '115': 1.15, '130': 1.3 }[SET.size] || 1));
   r.style.setProperty('--ga', (Math.min(100, Math.max(60, SET.tint)) / 100).toFixed(2));
+  r.style.setProperty('--is-accent', getDashAccentHex());
   r.classList.toggle('is-float', SET.style === 'floating');
   r.classList.toggle('is-glass', !!SET.glass);
   r.classList.toggle('is-setting', isSetting);
@@ -496,17 +551,22 @@ function ringHtml() {
 function renderPill() {
   const d = new Date(), clk = `<b class="is-clock">${clockStr()}</b>`;
   const ne = nextUpcomingEvent();
+  const nCnt = totalNotifCount();
   let mid = '';
   if (lastDone && Date.now() < lastDone.until) {
     mid = `${ic('check', 'ic-sm')}<span class="is-txt">已完成「${esc(lastDone.text)}」</span><button class="is-undo-pill" data-is="undo">復原</button>`;
   } else if (msgTxt && Date.now() < msgUntil) {
     mid = `<span class="is-txt">${esc(msgTxt)}</span>`;
+  } else if (islandNotifs.length) {
+    mid = `${ic('bell', 'ic-sm')}<span class="is-txt">${esc(islandNotifs[0].title)}</span>`;
   } else if (pStarted()) {
     const col = P.mode === 'focus' ? '#f5f5f7' : '#a1a1aa';
     const label = P.mode === 'focus' ? (taskTitle(P.todoId) || '專注中') : PLABEL[P.mode];
     mid = `<span class="is-dot" style="background:${col}"></span><b class="is-num">${fmtClock(pLeft())}</b>${P.running ? '' : '<span class="is-dim">暫停</span>'}<span class="is-txt is-dim">${esc(label)}</span>`;
   } else if (ne && ne.start_ms - Date.now() <= 60 * 60e3) {
     mid = `${ic('cal', 'ic-sm')}<b class="is-num">${esc(ne.start)}</b><span class="is-txt">${esc(ne.title)}</span>`;
+  } else if (nCnt > 0) {
+    mid = `${ic('bell', 'ic-sm')}<span class="is-txt is-dim">${nCnt} 則通知</span>`;
   } else {
     mid = `<span class="is-txt is-dim">${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</span>`;
   }
@@ -516,16 +576,19 @@ function renderPill() {
 function renderCard() {
   const p = PAGES.find(x => x[0] === curTab) || PAGES[0];
   const d = new Date();
+  const nCnt = totalNotifCount();
   isH('isTitle', `${ic(p[1], 'ic-sm')}<span>${p[2]}</span>`);
   isH('isHeadR', `${G.connected ? `<button data-is="gsync" class="is-mini" title="立即同步 Google">${ic('refresh', 'ic-sm')}</button>` : ''}<span class="is-dim">週${WD[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}</span><b>${clockStr()}</b>${batHtml()}`);
   isH('isDock', PAGES.map(([k, icon, n]) =>
-    `<button data-is="tab" data-id="${k}" class="is-dk${k === curTab ? ' on' : ''}" title="${n}">${ic(icon)}</button>`
+    `<button data-is="tab" data-id="${k}" class="is-dk${k === curTab ? ' on' : ''}" title="${n}">${ic(icon)}${k === 'notify' && nCnt ? `<span class="is-dk-badge">${nCnt > 9 ? '9+' : nCnt}</span>` : ''}</button>`
   ).join('') + `<span class="is-dk-sep"></span><button data-is="dash" class="is-dk" title="開啟主視窗 (Alt+Shift+D)">${ic('dashboard')}</button><button data-is="set" class="is-dk" title="設定">${ic('settings')}</button>`);
 
   document.querySelectorAll('#isCard .is-pane').forEach(el => el.classList.toggle('on', el.dataset.pane === curTab));
   if (curTab === 'today') pgToday();
   else if (curTab === 'tasks') pgTasks();
   else if (curTab === 'focus') pgFocus();
+  else if (curTab === 'water') pgWater();
+  else if (curTab === 'notify') pgNotify();
   else if (curTab === 'cal') pgCal();
   else if (curTab === 'gemini') pgGemini();
 
@@ -691,6 +754,124 @@ function pgFocus() {
   `);
 }
 
+function pgWater() {
+  const cur = getTodayWater();
+  const goal = Math.max(1, Number(SET.waterGoal) || 2000);
+  const step = Math.max(1, Number(SET.waterStep) || 250);
+  const unit = SET.waterUnit || 'ml';
+  const pct = Math.min(100, Math.round((cur / goal) * 100));
+  const rem = Math.max(0, goal - cur);
+
+  isH('isWtL', `
+    <div class="wt-wrap">
+      <div class="wt-cup"><i style="height:${pct}%"></i></div>
+      <div class="grow">
+        <div class="is-dim is-s">今日喝水進度</div>
+        <div class="wt-big">${cur}<span class="wt-unit">/${goal} ${esc(unit)}</span></div>
+        <div class="is-s is-dim" style="margin-top:4px">${rem > 0 ? `還差 ${rem} ${esc(unit)}（${pct}%）` : '今日喝水目標已達成！'}</div>
+        <div class="is-bar" style="margin-top:6px"><i style="width:${pct}%;background:#60a5fa"></i></div>
+      </div>
+    </div>
+  `);
+
+  const quickA = unit === '杯' ? 2 : 100;
+  const quickB = unit === '杯' ? 3 : 500;
+  isH('isWtR', `
+    <div class="wt-acts">
+      <button class="wt-pri-btn" data-is="waterAdd" data-delta="${step}">＋ 喝水 (+${step} ${esc(unit)})</button>
+      <div class="wt-sub-row">
+        <button class="wt-sm-btn" data-is="waterAdd" data-delta="-${step}">−${step}</button>
+        <button class="wt-sm-btn" data-is="waterAdd" data-delta="${quickA}">+${quickA}</button>
+        <button class="wt-sm-btn" data-is="waterAdd" data-delta="${quickB}">+${quickB}</button>
+      </div>
+      <button class="wt-cfg-btn" data-is="set" data-sec="water">${ic('settings', 'ic-sm')}<span>設定目標與每次水量</span></button>
+    </div>
+  `);
+}
+
+function fmtNotifTime(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function pgNotify() {
+  const appCnt = islandNotifs.length;
+  const winCnt = winNotif.items?.length || 0;
+  const showApp = notifFilter === 'all' || notifFilter === 'app';
+  const showWin = notifFilter === 'all' || notifFilter === 'win';
+  const kindMap = { cal: '行程提醒', task: '待辦提醒', habit: '習慣提醒', pomo: '番茄鐘' };
+
+  const permHtml = winNotif.supported && winNotif.access !== 'allowed'
+    ? `<div class="nt-perm">
+        <span class="grow">${winNotif.access === 'denied' ? 'Windows 通知權限未開啟，請到系統設定允許存取' : '啟用後可直接在動態島查看所有 Windows 系統通知'}</span>
+        ${winNotif.access === 'denied'
+          ? `<button class="nt-btn pri" data-is="openWinNotifSet">開啟系統設定</button>`
+          : `<button class="nt-btn pri" data-is="reqWinNotif">啟用讀取</button>`}
+      </div>`
+    : '';
+
+  const appHtml = showApp ? islandNotifs.map(n => {
+    const showDone = !!(n.task_id || n.kind === 'task' || n.kind === 'habit');
+    const snzOpen = islandSnzOpenId === n.id;
+    return `
+      <div class="nt-item app-rem">
+        <div class="nt-top">
+          <span class="nt-tag">${esc(kindMap[n.kind] || '應用提醒')}</span>
+          ${n.time_label ? `<span>· ${esc(n.time_label)}</span>` : ''}
+          <span class="grow"></span>
+          <button class="is-mini" data-is="ntDismiss" data-id="${esc(n.id)}" title="關閉">${ic('close', 'ic-sm')}</button>
+        </div>
+        <div class="nt-title">${esc(n.title)}</div>
+        ${n.body ? `<div class="nt-body">${esc(n.body)}</div>` : ''}
+        <div class="nt-acts">
+          ${showDone ? `<button class="nt-btn pri" data-is="ntDone" data-id="${esc(n.id)}">${n.kind === 'habit' ? '完成打卡' : '標記完成'}</button>` : `<button class="nt-btn pri" data-is="ntDismiss" data-id="${esc(n.id)}">知道了</button>`}
+          <button class="nt-btn" data-is="ntSnzToggle" data-id="${esc(n.id)}">稍後提醒 ${snzOpen ? '▴' : '▾'}</button>
+        </div>
+        ${snzOpen ? `
+          <div class="nt-snz-grid">
+            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="5m">5分後</button>
+            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="15m">15分後</button>
+            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="30m">30分後</button>
+            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="1h">1小時後</button>
+            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="3h">3小時後</button>
+            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="afternoon">今天下午</button>
+            <button class="nt-snz-opt" data-is="ntSnz" data-id="${esc(n.id)}" data-opt="tomorrow">明天早上</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }).join('') : '';
+
+  const winHtml = showWin ? (winNotif.items || []).slice(0, 20).map(w => `
+    <div class="nt-item">
+      <div class="nt-top">
+        <span class="nt-win-tag">${esc(w.app || 'Windows')}</span>
+        ${w.created_ms ? `<span>· ${fmtNotifTime(w.created_ms)}</span>` : ''}
+        <span class="grow"></span>
+        <button class="is-mini" data-is="winNotifDel" data-id="${w.id}" title="從 Windows 通知中心清除">${ic('close', 'ic-sm')}</button>
+      </div>
+      <div class="nt-title">${esc(w.title)}</div>
+      ${w.body ? `<div class="nt-body">${esc(w.body)}</div>` : ''}
+    </div>
+  `).join('') : '';
+
+  const listBody = (appHtml + winHtml) || '<div class="is-empty" style="padding:18px 0">目前沒有任何通知</div>';
+
+  isH('isNotif', `
+    <div class="nt-bar">
+      <button class="nt-chip${notifFilter === 'all' ? ' on' : ''}" data-is="ntFilter" data-id="all">全部 ${appCnt + winCnt}</button>
+      <button class="nt-chip${notifFilter === 'app' ? ' on' : ''}" data-is="ntFilter" data-id="app">提醒 ${appCnt}</button>
+      <button class="nt-chip${notifFilter === 'win' ? ' on' : ''}" data-is="ntFilter" data-id="win">Windows ${winCnt}</button>
+      <span class="grow"></span>
+      <button class="is-mini" data-is="winNotifRefresh" title="重新讀取 Windows 通知">${ic('refresh', 'ic-sm')}</button>
+      ${appCnt + winCnt > 0 ? `<button class="nt-chip" data-is="ntClearAll" title="清空全部通知">清空</button>` : ''}
+    </div>
+    ${permHtml}
+    <div class="nt-list">${listBody}</div>
+  `);
+}
+
 function pgCal() {
   if (!G.connected) {
     isH('isCal', `
@@ -801,6 +982,7 @@ function renderSettings() {
   const navs = [
     ['general', 'settings', '一般'],
     ['appearance', 'appearance', '外觀'],
+    ['water', 'droplet', '喝水'],
     ['pomo', 'focus', '番茄鐘'],
     ['gcal', 'cal', 'Google 日曆'],
     ['gtasks', 'tasks', 'Google Tasks'],
@@ -813,6 +995,13 @@ function renderSettings() {
 
   let html = `<button class="st-close" id="stClose" title="關閉 (Esc)">${ic('close', 'ic-sm')}</button>`;
   if (setSec === 'general') {
+    const winStatusTxt = !winNotif.supported
+      ? '此平台不支援'
+      : winNotif.access === 'allowed'
+        ? '已授權讀取 Windows 通知'
+        : winNotif.access === 'denied'
+          ? '權限遭拒（請至 Windows 隱私權設定開啟）'
+          : '尚未授權（點右側啟用）';
     html += `<h2>一般</h2>
       <div class="st-h">系統行為</div>
       <div class="st-grp">
@@ -823,9 +1012,15 @@ function renderSettings() {
           <button data-s="screen" data-v="cursor" class="${SET.screen === 'cursor' ? 'on' : ''}">跟隨滑鼠</button>
         </div></div>
       </div>
-      <div class="st-h">應用程式</div>
+      <div class="st-h">動態島通知中心</div>
       <div class="st-grp">
-        <div class="st-row"><div class="grow">獨立提醒視窗<div class="st-sub">右下角常駐彈窗，按下按鈕前不會自動消失</div></div><button type="button" class="st-btn" id="testNotifyBtn">測試提醒</button></div>
+        <div class="st-row"><div class="grow">收到 Windows 通知時自動展開動態島<div class="st-sub">${winStatusTxt}</div></div><label class="st-sw"><input type="checkbox" data-chk="winNotifPopup" ${SET.winNotifPopup ? 'checked' : ''}><i></i></label></div>
+        <div class="st-row"><div class="grow">Windows 通知存取權限<div class="st-sub">讀取其他 App 的 Windows 通知並顯示於「通知」分頁</div></div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="st-btn" id="reqWinNotifBtn">授權讀取</button>
+            <button type="button" class="st-btn" id="testNotifyBtn">測試通知</button>
+          </div>
+        </div>
         <div class="st-row"><div class="grow">終止 Focus Island<div class="st-sub">完全關閉動態島與背景常駐程式</div></div><button type="button" class="st-btn danger" data-quit="1">結束程式</button></div>
       </div>`;
   } else if (setSec === 'appearance') {
@@ -850,6 +1045,17 @@ function renderSettings() {
         <div class="st-row"><div class="grow">閒置時縮成極細橫黑線<div class="st-sub">未使用時貼齊最上方縮到最小，避免擋住視窗標題列</div></div><label class="st-sw"><input type="checkbox" data-chk="autoMinimize" ${SET.autoMinimize ? 'checked' : ''}><i></i></label></div>
         ${SET.autoMinimize ? `<div class="st-row"><div class="grow">閒置幾秒後縮小</div><span class="st-num"><input type="number" min="3" max="300" data-num="minimizeSec" value="${SET.minimizeSec}"></span></div>` : ''}
       </div>`;
+  } else if (setSec === 'water') {
+    html += `<h2>喝水</h2>
+      <div class="st-h">每日喝水目標與增量（與儀表板首頁同步）</div>
+      <div class="st-grp">
+        <div class="st-row"><div class="grow">單位</div><div class="st-seg">
+          <button data-s="waterUnit" data-v="ml" class="${(SET.waterUnit || 'ml') === 'ml' ? 'on' : ''}">ml（毫升）</button>
+          <button data-s="waterUnit" data-v="杯" class="${SET.waterUnit === '杯' ? 'on' : ''}">杯</button>
+        </div></div>
+        <div class="st-row"><div class="grow">每日目標（${esc(SET.waterUnit || 'ml')}）<div class="st-sub">例如 2000 ml 或 3000 ml（或 8 杯）</div></div><span class="st-num"><input type="number" min="1" max="20000" data-num="waterGoal" value="${SET.waterGoal || 2000}"></span></div>
+        <div class="st-row"><div class="grow">每次按「＋喝水」增加量（${esc(SET.waterUnit || 'ml')}）<div class="st-sub">例如每次 250 ml 或 300 ml（或 1 杯）</div></div><span class="st-num"><input type="number" min="1" max="5000" data-num="waterStep" value="${SET.waterStep || 250}"></span></div>
+      </div>`;
   } else if (setSec === 'pomo') {
     html += `<h2>番茄鐘</h2>
       <div class="st-grp">
@@ -858,7 +1064,6 @@ function renderSettings() {
         <div class="st-row"><div class="grow">長休息（分鐘）</div><span class="st-num"><input type="number" min="1" max="60" data-num="longMin" value="${SET.longMin}"></span></div>
         <div class="st-row"><div class="grow">每幾輪一次長休息</div><span class="st-num"><input type="number" min="2" max="10" data-num="every" value="${SET.every}"></span></div>
         <div class="st-row"><div class="grow">時間到播放提示音</div><label class="st-sw"><input type="checkbox" data-chk="sound" ${SET.sound ? 'checked' : ''}><i></i></label></div>
-        <div class="st-row"><div class="grow">專注完成自動記錄到 Google 日曆<div class="st-sub">需先連接 Google 帳號</div></div><label class="st-sw"><input type="checkbox" data-chk="logPomoToCal" ${SET.logPomoToCal ? 'checked' : ''}><i></i></label></div>
       </div>`;
   } else if (setSec === 'gcal') {
     const calRows = G.connected ? (G.calendars.length ? G.calendars.map(c => {
@@ -905,7 +1110,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.5.7</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.5.8</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -930,8 +1135,6 @@ function pickMonitor(cursor) {
   return monitors.find(m => m.is_primary) || monitors[0];
 }
 
-let islandNotifs = [];
-let islandSnzOpen = false;
 const ISLAND_ACCENTS = { indigo: '#7c6df7', orange: '#f97316', emerald: '#10b981', rose: '#f43f5e', amber: '#eab308' };
 function getDashAccentHex() {
   const db = jget('fi_dash_v2', {});
@@ -955,50 +1158,33 @@ function computeSnoozeMs(opt) {
   }
   return 10 * 60e3;
 }
-function pushIslandNotif(payload) {
-  if (!payload || !payload.title) return;
-  if (islandNotifs.some(x => x.id === payload.id)) return;
-  islandNotifs.push(payload);
+function popIslandToNotify(holdMs = 8000) {
+  if (isSetting || dashboardOpen) return;
+  curTab = 'notify';
   isMini = false;
-  isOpen = false;
+  notifAutoHoldUntil = Date.now() + holdMs;
   lastActiveAt = Date.now();
+  leaveTicks = 0;
+  isOpen = true;
+  applyLook();
   render();
   fitBounds(true);
 }
-function renderIslandNotify() {
-  const box = $('isNotify');
-  if (!box || !islandNotifs.length) return;
-  const n = islandNotifs[0];
-  const acc = getDashAccentHex();
-  box.style.setProperty('--isn-accent', acc);
-  const kindMap = { cal: '行程提醒', task: '待辦提醒', habit: '習慣提醒', pomo: '番茄鐘' };
-  const kindLbl = kindMap[n.kind] || '通知提醒';
-  const showDone = !!(n.task_id || n.kind === 'task' || n.kind === 'habit');
-  box.innerHTML = `
-    <div class="isn-top">
-      <span class="isn-dot"></span>
-      <span class="isn-kind">${esc(kindLbl)}${n.time_label ? ' · ' + esc(n.time_label) : ''}</span>
-      ${islandNotifs.length > 1 ? `<span class="isn-cnt">1 / ${islandNotifs.length}</span>` : ''}
-    </div>
-    <div class="isn-title">${esc(n.title)}</div>
-    ${n.body ? `<div class="isn-body">${esc(n.body)}</div>` : ''}
-    <div class="isn-acts">
-      ${showDone ? `<button class="isn-btn pri" data-isn="done">${n.kind === 'habit' ? '完成打卡' : '標記完成'}</button>` : `<button class="isn-btn pri" data-isn="dismiss">知道了</button>`}
-      <button class="isn-btn" data-isn="snzToggle">稍後提醒 ${islandSnzOpen ? '▴' : '▾'}</button>
-      ${showDone ? `<button class="isn-btn" style="margin-left:auto" data-isn="dismiss">關閉</button>` : ''}
-    </div>
-    ${islandSnzOpen ? `
-      <div class="isn-snooze-grid">
-        <button class="isn-snz-opt" data-isn="snz" data-opt="5m">5 分鐘後</button>
-        <button class="isn-snz-opt" data-isn="snz" data-opt="15m">15 分鐘後</button>
-        <button class="isn-snz-opt" data-isn="snz" data-opt="30m">30 分鐘後</button>
-        <button class="isn-snz-opt" data-isn="snz" data-opt="1h">1 小時後</button>
-        <button class="isn-snz-opt" data-isn="snz" data-opt="3h">3 小時後</button>
-        <button class="isn-snz-opt" data-isn="snz" data-opt="afternoon">今天下午</button>
-        <button class="isn-snz-opt" data-isn="snz" data-opt="tomorrow">明天早上</button>
-      </div>
-    ` : ''}
-  `;
+function pushIslandNotif(payload) {
+  if (!payload || !payload.title) return;
+  if (islandNotifs.some(x => x.id === payload.id)) return;
+  islandNotifs.unshift(payload);
+  popIslandToNotify(10000);
+}
+async function refreshWinNotifs(requestAccess = false) {
+  try {
+    const snap = await invoke(requestAccess ? 'win_notif_request_access' : 'win_notif_list');
+    if (snap) {
+      winNotif = snap;
+      if (isSetting && setSec === 'general') renderSettings();
+      render();
+    }
+  } catch (_) {}
 }
 
 async function fitBounds(force = false, cursor = null) {
@@ -1006,14 +1192,13 @@ async function fitBounds(force = false, cursor = null) {
   if (!monitors.length) monitors = (await invoke('get_monitors')) || [];
   const m = pickMonitor(cursor);
   if (!m) return;
-  const notifyActive = islandNotifs.length > 0;
-  const miniActive = !notifyActive && !isOpen && isMini;
-  const el = notifyActive ? $('isNotify') : isOpen ? $('isCard') : miniActive ? $('isMiniBar') : $('isPill');
+  const miniActive = !isOpen && isMini;
+  const el = isOpen ? $('isCard') : miniActive ? $('isMiniBar') : $('isPill');
   const z = ({ '100': 1, '115': 1.15, '130': 1.3 }[SET.size] || 1);
-  const earPadX = !miniActive && !notifyActive && SET.style === 'classic' ? 36 : 0;
+  const earPadX = !miniActive && SET.style === 'classic' ? 36 : 0;
   const padY = !miniActive && SET.style === 'floating' ? 8 : 0;
-  const rawW = el.offsetWidth || (notifyActive ? 410 : miniActive ? 116 : isOpen ? 420 : 180);
-  const rawH = el.offsetHeight || (notifyActive ? 120 : miniActive ? 6 : isOpen ? 224 : 34);
+  const rawW = el.offsetWidth || (miniActive ? 116 : isOpen ? 420 : 180);
+  const rawH = el.offsetHeight || (miniActive ? 6 : isOpen ? 224 : 34);
   const w = Math.ceil((rawW + earPadX) * z);
   const h = Math.ceil((rawH + padY) * z);
   const b = { x: Math.round(m.x + (m.width - w) / 2), y: Math.round(m.y), width: w, height: h };
@@ -1026,6 +1211,7 @@ function setOpen(o) {
   if (o === isOpen) return;
   isOpen = o;
   isMini = false;
+  if (!o) notifAutoHoldUntil = 0;
   lastActiveAt = Date.now();
   leaveTicks = 0;
   render();
@@ -1038,7 +1224,7 @@ const isTyping = () => {
 };
 
 async function tickHover() {
-  if (isSetting || hiddenByFullscreen || dashboardOpen || islandNotifs.length > 0) return;
+  if (isSetting || hiddenByFullscreen || dashboardOpen) return;
   const c = await invoke('get_cursor_pos');
   if (!c || !curBounds) return;
   const r = curBounds;
@@ -1059,7 +1245,8 @@ async function tickHover() {
     }
   } else {
     touchActivity();
-    if (inside || isTyping()) leaveTicks = 0;
+    const holdPersistent = (curTab === 'notify' && islandNotifs.length > 0) || Date.now() < notifAutoHoldUntil;
+    if (inside || isTyping() || holdPersistent) leaveTicks = 0;
     else if (++leaveTicks >= 4) setOpen(false);
   }
 }
@@ -1080,16 +1267,13 @@ async function tickFullscreen() {
 
 function render() {
   if (isSetting || dashboardOpen) return;
-  const notifyActive = islandNotifs.length > 0;
-  const miniActive = !notifyActive && !isOpen && isMini;
+  const miniActive = !isOpen && isMini;
   const root = $('island');
-  root.classList.toggle('notifying', notifyActive);
-  root.classList.toggle('open', !notifyActive && isOpen);
+  root.classList.toggle('open', isOpen);
   root.classList.toggle('mini', miniActive);
-  if (notifyActive) renderIslandNotify();
-  else if (miniActive) renderMiniBar();
+  if (miniActive) renderMiniBar();
   else renderPill();
-  if (!notifyActive && isOpen) renderCard();
+  if (isOpen) renderCard();
   fitBounds(false);
 }
 
@@ -1239,6 +1423,88 @@ $('island').addEventListener('click', async e => {
       if (!P.running) pStartPause();
       curTab = 'focus'; jset('fi_tab', curTab);
       break;
+    case 'waterAdd': {
+      const delta = Number(b.dataset.delta || 0);
+      if (delta) addWater(delta);
+      return;
+    }
+    case 'ntFilter':
+      notifFilter = id || 'all';
+      break;
+    case 'ntSnzToggle':
+      islandSnzOpenId = islandSnzOpenId === id ? '' : id;
+      break;
+    case 'ntSnz': {
+      const cur = islandNotifs.find(x => x.id === id);
+      if (cur) {
+        const ms = computeSnoozeMs(b.dataset.opt || '10m');
+        const copy = Object.assign({}, cur, { id: uid() });
+        islandNotifs = islandNotifs.filter(x => x.id !== id);
+        islandSnzOpenId = '';
+        setTimeout(() => {
+          invoke('show_notification', { payload: copy }).catch(() => pushIslandNotif(copy));
+        }, ms);
+      }
+      break;
+    }
+    case 'ntDone': {
+      const cur = islandNotifs.find(x => x.id === id);
+      if (cur) {
+        if (cur.kind === 'habit' && cur.task_id) {
+          const db = jget('fi_dash_v2', null);
+          if (db && Array.isArray(db.habits)) {
+            const h = db.habits.find(x => x.id === cur.task_id);
+            if (h) {
+              const d = todayStr();
+              db.habitLogs = db.habitLogs || {};
+              db.habitLogs[d] = db.habitLogs[d] || {};
+              db.habitLogs[d][h.id] = Math.min(h.goal || 1, (db.habitLogs[d][h.id] || 0) + (h.step || 1));
+              jset('fi_dash_v2', db);
+            }
+          }
+        } else if (cur.task_id) {
+          if (G.connected) {
+            const t = G.tasks.find(x => x.id === cur.task_id);
+            if (t) {
+              t.done = true;
+              t.completed_at = new Date().toISOString();
+              invoke('google_toggle_task', { listId: cur.list_id || t.list_id, taskId: t.id, done: true }).catch(() => {});
+            }
+          } else {
+            const t = localTodos.find(x => x.id === cur.task_id);
+            if (t) { t.done = true; t.doneAt = Date.now(); saveLocalTodos(); }
+          }
+        }
+        islandNotifs = islandNotifs.filter(x => x.id !== id);
+        islandSnzOpenId = '';
+      }
+      break;
+    }
+    case 'ntDismiss':
+      islandNotifs = islandNotifs.filter(x => x.id !== id);
+      if (islandSnzOpenId === id) islandSnzOpenId = '';
+      break;
+    case 'reqWinNotif':
+      refreshWinNotifs(true);
+      return;
+    case 'openWinNotifSet':
+      invoke('open_win_notif_settings').catch(() => {});
+      return;
+    case 'winNotifRefresh':
+      refreshWinNotifs(false);
+      return;
+    case 'winNotifDel': {
+      const nid = parseInt(id, 10);
+      winNotif.items = (winNotif.items || []).filter(x => x.id !== nid);
+      if (Number.isFinite(nid)) invoke('win_notif_remove', { id: nid }).catch(() => {});
+      break;
+    }
+    case 'ntClearAll':
+      islandNotifs = [];
+      islandSnzOpenId = '';
+      winNotif.items = [];
+      invoke('win_notif_clear').catch(() => {});
+      break;
   }
   render();
 });
@@ -1315,6 +1581,11 @@ $('isSet').addEventListener('click', async e => {
   const seg = e.target.closest('[data-s]');
   if (seg) {
     SET[seg.dataset.s] = seg.dataset.v;
+    if (seg.dataset.s === 'waterUnit') {
+      if (SET.waterUnit === '杯' && SET.waterGoal > 100) { SET.waterGoal = 8; SET.waterStep = 1; }
+      else if (SET.waterUnit === 'ml' && SET.waterGoal <= 50) { SET.waterGoal = 2000; SET.waterStep = 250; }
+      syncWaterGoalToDash();
+    }
     saveSet(); applyLook(); renderSettings();
     return;
   }
@@ -1346,8 +1617,14 @@ $('isSet').addEventListener('click', async e => {
     renderSettings();
     return;
   }
+  if (e.target.id === 'reqWinNotifBtn') {
+    await refreshWinNotifs(true);
+    if (winNotif.access === 'denied') invoke('open_win_notif_settings').catch(() => {});
+    return;
+  }
   if (e.target.id === 'testNotifyBtn') {
-    sysNotify('測試提醒視窗', '在你按下「完成」或「稍後提醒」之前，我都不會消失！', { kind: 'task' });
+    await closeSettings();
+    sysNotify('測試動態島通知', '所有提醒與 Windows 通知皆會整合於動態島「通知」分頁並自動彈出！', { kind: 'task' });
     return;
   }
   if (e.target.id === 'updCheckBtn') { checkUpdate(true); return; }
@@ -1425,10 +1702,14 @@ $('isSet').addEventListener('change', async e => {
   const num = e.target.dataset.num;
   if (num) {
     const minVal = num === 'minimizeSec' ? 3 : 1;
-    const maxVal = num === 'minimizeSec' ? 300 : 120;
+    const maxVal = num === 'waterGoal' ? 20000 : num === 'waterStep' ? 5000 : num === 'minimizeSec' ? 300 : 120;
     SET[num] = Math.max(minVal, Math.min(maxVal, +e.target.value || SET[num]));
     saveSet();
-    if (num !== 'minimizeSec' && !P.running) { P.remMs = pDur(P.mode); savePomo(); }
+    if (num === 'waterGoal' || num === 'waterStep') {
+      syncWaterGoalToDash();
+    } else if (num !== 'minimizeSec' && !P.running) {
+      P.remMs = pDur(P.mode); savePomo();
+    }
   }
 });
 
@@ -1440,71 +1721,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-/* ---------- 動態島通知按鈕 & 習慣提醒排程 ---------- */
-$('isNotify')?.addEventListener('click', e => {
-  const btn = e.target.closest('[data-isn]');
-  if (!btn || !islandNotifs.length) return;
-  const act = btn.dataset.isn;
-  const cur = islandNotifs[0];
-  if (act === 'snzToggle') {
-    islandSnzOpen = !islandSnzOpen;
-    renderIslandNotify();
-    fitBounds(true);
-    return;
-  }
-  if (act === 'snz') {
-    const opt = btn.dataset.opt || '10m';
-    const ms = computeSnoozeMs(opt);
-    const copy = Object.assign({}, cur, { id: uid() });
-    islandNotifs.shift();
-    islandSnzOpen = false;
-    render();
-    fitBounds(true);
-    setTimeout(() => {
-      invoke('show_notification', { payload: copy }).catch(() => pushIslandNotif(copy));
-    }, ms);
-    return;
-  }
-  if (act === 'done') {
-    if (cur.kind === 'habit' && cur.task_id) {
-      const db = jget('fi_dash_v2', null);
-      if (db && Array.isArray(db.habits)) {
-        const h = db.habits.find(x => x.id === cur.task_id);
-        if (h) {
-          const d = todayStr();
-          db.habitLogs = db.habitLogs || {};
-          db.habitLogs[d] = db.habitLogs[d] || {};
-          db.habitLogs[d][h.id] = Math.min(h.goal || 1, (db.habitLogs[d][h.id] || 0) + (h.step || 1));
-          jset('fi_dash_v2', db);
-        }
-      }
-    } else if (cur.task_id) {
-      if (G.connected) {
-        const t = G.tasks.find(x => x.id === cur.task_id);
-        if (t) {
-          t.done = true;
-          t.completed_at = new Date().toISOString();
-          invoke('google_toggle_task', { listId: cur.list_id || t.list_id, taskId: t.id, done: true }).catch(() => {});
-        }
-      } else {
-        const t = localTodos.find(x => x.id === cur.task_id);
-        if (t) { t.done = true; t.doneAt = Date.now(); saveLocalTodos(); }
-      }
-    }
-    islandNotifs.shift();
-    islandSnzOpen = false;
-    render();
-    fitBounds(true);
-    return;
-  }
-  if (act === 'dismiss') {
-    islandNotifs.shift();
-    islandSnzOpen = false;
-    render();
-    fitBounds(true);
-  }
-});
-
+/* ---------- 習慣提醒排程 ---------- */
 let lastHabitRemCheck = 0;
 function checkHabitReminders() {
   const nowMs = Date.now();
@@ -1555,7 +1772,6 @@ function checkHabitReminders() {
     }
   }
   if (dirty) {
-    // Prune older days
     for (const k of Object.keys(sent)) {
       if (!k.startsWith(d + '|')) delete sent[k];
     }
@@ -1563,9 +1779,25 @@ function checkHabitReminders() {
   }
 }
 
-/* ---------- 系統列 & 全域快捷鍵事件 ---------- */
+/* ---------- 系統列 & 全域快捷鍵與 Windows 通知事件 ---------- */
 listen('island-notify', ev => pushIslandNotif(ev.payload));
-listen('island-notify-clear', () => { islandNotifs = []; islandSnzOpen = false; render(); fitBounds(true); });
+listen('island-notify-clear', () => { islandNotifs = []; islandSnzOpenId = ''; render(); fitBounds(true); });
+listen('win-notif-sync', ev => {
+  if (ev.payload) {
+    winNotif = ev.payload;
+    if (isSetting && setSec === 'general') renderSettings();
+    render();
+  }
+});
+listen('win-notif-new', ev => {
+  const arr = Array.isArray(ev.payload) ? ev.payload : [];
+  if (!arr.length) return;
+  if (SET.winNotifPopup !== false) {
+    popIslandToNotify(7500);
+  } else {
+    render();
+  }
+});
 listen('tray-pomo-toggle', () => pStartPause());
 listen('shortcut-pomo-toggle', () => pStartPause());
 listen('tray-island-toggle', () => { if (isSetting) closeSettings(); else setOpen(!isOpen); });
@@ -1595,11 +1827,13 @@ listen('notify-task-done', ev => {
 listen('mode-changed', ev => {
   dashboardOpen = ev.payload === 'dashboard';
   if (!dashboardOpen) {
+    Object.assign(SET, jget('fi_set', {}));
     Object.assign(P, jget('fi_pomo', {}));
     pomoLogs = jget('fi_pomo_logs', []);
     localTodos = jget('fi_todos', []);
     isMini = false;
     lastActiveAt = Date.now();
+    applyLook();
     render();
     fitBounds(true);
     if (G.connected) syncGoogle(false);
@@ -1613,6 +1847,7 @@ applyLook();
 render();
 setTimeout(() => fitBounds(true), 120);
 refreshGoogleStatus();
+setTimeout(() => refreshWinNotifs(false), 1800);
 setTimeout(() => checkUpdate(false), 8000);
 
 setInterval(() => {

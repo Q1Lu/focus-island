@@ -1,6 +1,6 @@
 [package]
 name = "focus-island"
-version = "0.5.7"
+version = "0.5.8"
 description = "Windows Dynamic Island and Personal Life Dashboard for Pomodoro, Google Calendar, and Google Tasks"
 authors = ["Q1Lu"]
 edition = "2021"
@@ -31,3 +31,10 @@ chrono = { version = "0.4", features = ["clock"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_UI_Shell", "Win32_Foundation"] }
+windows = { version = "0.58", features = [
+    "UI_Notifications",
+    "UI_Notifications_Management",
+    "ApplicationModel",
+    "Foundation",
+    "Foundation_Collections",
+] }
