@@ -370,7 +370,7 @@ function pFinish(auto = false) {
     const startMs = P.startAt || (endMs - min * 60e3);
     const title = taskTitle(P.todoId);
     if (spentMs >= 60e3 || auto) {
-      pomoLogs.push({ id: uid(), date: todayStr(), min, todoId: P.todoId, title, at: endMs });
+      pomoLogs.push({ id: uid(), date: todayStr(), min, todoId: P.todoId, source: P.source || (P.todoId ? 'task' : 'free'), title, startAt: startMs, at: endMs });
       savePomoLogs();
       if (G.connected && SET.logPomoToCal) {
         invoke('google_log_pomo', { title, startMs, endMs }).catch(() => {});
@@ -655,7 +655,18 @@ function pgFocus() {
   `);
   const ds = todayStr(), logs = pomoLogs.filter(x => x.date === ds);
   const mins = logs.reduce((s, x) => s + (x.min || 0), 0);
+  const openTks = activeTasks().filter(x => !x.done).slice(0, 20);
+  const todayEvs = G.events.filter(ev => ev.date === ds).slice(0, 15);
+  const curTargetVal = P.targetKey || (P.todoId ? `task:${P.todoId}` : '');
+  const targetSelHtml = `
+    <select id="pomoTargetSel" class="is-in" style="margin-top:0;margin-bottom:5px;padding:3px 6px;font-size:11px;background:rgba(255,255,255,.08)" title="指定正在專注的待辦或行程">
+      <option value="">自由專注（不指定工作）</option>
+      ${openTks.length ? `<optgroup label="待辦清單 (Tasks)">${openTks.map(t => `<option value="task:${esc(t.id)}" data-title="${esc(t.text)}" ${curTargetVal === 'task:' + t.id ? 'selected' : ''}>${esc(t.text)}</option>`).join('')}</optgroup>` : ''}
+      ${todayEvs.length ? `<optgroup label="今日行程 (Calendar)">${todayEvs.map(ev => `<option value="cal:${esc(ev.id)}" data-title="${esc(ev.title)}" ${curTargetVal === 'cal:' + ev.id ? 'selected' : ''}>${ev.all_day ? '全天' : esc(ev.start)} ${esc(ev.title)}</option>`).join('')}</optgroup>` : ''}
+    </select>
+  `;
   isH('isFcR', `
+    ${targetSelHtml}
     <div class="is-btns">
       <button data-is="go" class="is-btn is-pri" title="${P.running ? '暫停' : '開始'}">${ic(P.running ? 'pause' : 'play')}</button>
       ${focus && st ? `<button data-is="fin" class="is-btn" title="提早結束並記錄">${ic('stop')}</button>` : ''}
@@ -883,7 +894,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.5.4</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.5.5</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -1153,6 +1164,29 @@ $('isFcL').addEventListener('wheel', e => {
   const delta = e.deltaY < 0 ? step : -step;
   setModeMinutes(curModeMin() + delta);
 }, { passive: false });
+
+$('island').addEventListener('change', e => {
+  if (e.target.id === 'pomoTargetSel') {
+    const val = e.target.value || '';
+    const opt = e.target.selectedOptions?.[0];
+    P.targetKey = val;
+    if (val.startsWith('task:')) {
+      P.todoId = val.slice(5);
+      P.todoTitle = opt?.dataset?.title || '';
+      P.source = 'task';
+    } else if (val.startsWith('cal:')) {
+      P.todoId = '';
+      P.todoTitle = opt?.dataset?.title || '';
+      P.source = 'cal';
+    } else {
+      P.todoId = '';
+      P.todoTitle = '';
+      P.source = 'free';
+    }
+    savePomo();
+    render();
+  }
+});
 
 $('isAdd').onsubmit = async e => {
   e.preventDefault();

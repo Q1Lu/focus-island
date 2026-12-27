@@ -146,6 +146,17 @@
     jset('fi_dash_v2', init);
     return init;
   })();
+  // Ensure homepage bento widget fields exist for upgraded users
+  if (!DB.top3) DB.top3 = {};
+  if (!DB.move) DB.move = {};
+  if (!DB.reading) DB.reading = { book: 'Atomic Habits', goal: 20, logs: {} };
+  if (!DB.checkin) DB.checkin = {};
+  if (!DB.streaks) DB.streaks = [
+    { id: 's1', name: '睡前不滑手機', since: addDays(T0, -6), goal: 7, best: 9 },
+    { id: 's2', name: '平日不喝含糖飲料', since: addDays(T0, -13), goal: 14, best: 14 }
+  ];
+  if (!DB.yearGoal) DB.yearGoal = { word: 'STEADY', sub: '穩定累積每一天', milestone: '完成年度核心目標', done: false };
+  if (typeof DB.brainDump !== 'string') DB.brainDump = '';
   const saveDB = () => jset('fi_dash_v2', DB);
 
   /* ---------- Shared State with Dynamic Island (Pomodoro, Tasks, Google) ---------- */
@@ -335,9 +346,10 @@
     const s = Math.ceil(Math.max(0, ms) / 1000);
     return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
   };
-  function togglePomo(taskTitle = '') {
+  function togglePomo(taskTitle = '', source = '') {
     if (taskTitle) {
       P.todoTitle = taskTitle;
+      if (source) P.source = source;
       P.mode = 'focus';
       P.remMs = 25 * 60e3;
       P.running = true;
@@ -348,14 +360,14 @@
       P.running = false;
       P.endAt = 0;
     } else {
-      const ms = P.remMs > 1000 ? P.remMs : 25 * 60e3;
+      const ms = P.remMs > 1000 ? P.remMs : (P.mode === 'short' ? 5 : P.mode === 'long' ? 15 : 25) * 60e3;
       if (!P.startAt) P.startAt = Date.now();
       P.running = true;
       P.endAt = Date.now() + ms;
     }
     savePomo();
     renderSidebarPomo();
-    if (UI.view === 'today') render();
+    if (UI.view === 'today' || UI.view === 'focus') render();
   }
 
   /* ---------- Theme & Accent ---------- */
@@ -392,6 +404,7 @@
     ['tasks', 'tasks', '待辦清單'],
     ['habits', 'habits', '習慣'],
     ['cal', 'cal', '日曆'],
+    ['focus', 'clock', '番茄鐘'],
     ['notes', 'notes', '便利貼'],
     ['projects', 'projects', '專案甘特圖'],
     ['money', 'money', '記帳與預算'],
@@ -443,214 +456,438 @@
     $('#topClock').textContent = `${d.getMonth() + 1}/${d.getDate()} 週${WD[d.getDay()]} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
-  /* ---------- View 1: Today Overview ---------- */
+  /* ---------- View 1: 1:1 Not Another Planner Bento Homepage ---------- */
   function viewToday() {
     const d = UI.day, t = todayStr();
-    const doneCnt = habDoneCount(d);
-    const sf = safeToSpendInfo();
+    const dt = parseDate(d);
+    const monthsEn = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    const nextYear = dt.getFullYear() + 1;
+    const yearEnd = new Date(dt.getFullYear(), 11, 31);
+    const daysToNextYear = Math.max(0, Math.ceil((yearEnd - dt) / 86400000));
+    const yearPct = Math.round(((365 - daysToNextYear) / 365) * 100);
+
     const tasks = getAllTasks();
     const openTasks = tasks.filter(x => !x.done);
     const evs = getEventsForDate(d);
+    const nextEv = evs[0] || null;
+
+    // Top 3 Priorities
+    if (!DB.top3[d]) DB.top3[d] = [{ text: '', done: false }, { text: '', done: false }, { text: '', done: false }];
+    const top3 = DB.top3[d];
+
+    // Overall Today % Ring (habits + top3)
+    const habPct = habRate(d);
+    const top3Filled = top3.filter(x => x.text.trim());
+    const top3Pct = top3Filled.length ? top3Filled.filter(x => x.done).length / top3Filled.length : habPct;
+    const todayScore = Math.round(((habPct + top3Pct) / 2) * 100);
+    const R = 34, C = 2 * Math.PI * R;
+
+    // Split events into Morning / Afternoon / Evening
+    const evGroups = { MORNING: [], AFTERNOON: [], EVENING: [] };
+    for (const e of evs) {
+      const hr = parseInt((e.start || '09').slice(0, 2), 10);
+      if (isNaN(hr) || hr < 12) evGroups.MORNING.push(e);
+      else if (hr < 18) evGroups.AFTERNOON.push(e);
+      else evGroups.EVENING.push(e);
+    }
+
+    // Water
+    const waterHabit = DB.habits.find(h => h.id === 'water');
+    const waterNow = waterHabit ? habVal(d, waterHabit) : (DB.habitLogs[d]?.water || 0);
+    const waterGoal = waterHabit ? waterHabit.goal : 8;
+
+    // Sleep 7-day bars
+    const sleepVal = DB.sleep[d] ?? 7.5;
+    const last7 = Array.from({ length: 7 }, (_, i) => addDays(d, -(6 - i)));
+    const sleep7 = last7.map(ds => DB.sleep[ds] ?? 7);
+    const sleepAvg = (sleep7.reduce((s, v) => s + v, 0) / 7).toFixed(1);
+
+    // Move minutes
+    const moveMin = DB.move[d] || 0;
+    const moveGoal = 30;
+    const moveR = 24, moveC = 2 * Math.PI * moveR;
+    const movePct = Math.min(1, moveMin / moveGoal);
+
+    // Reading
+    const readToday = DB.reading.logs[d] || 0;
+    const readGoal = DB.reading.goal || 20;
+    const readWeek = last7.reduce((s, ds) => s + (DB.reading.logs[ds] || 0), 0);
+
+    // Check-in (Mood & Energy)
+    const ci = DB.checkin[d] || { mood: -1, energy: -1 };
+    const moods = ['低落', '略差', '普通', '不錯', '超棒'];
+    const energies = ['沒電', '偏低', '穩定', '充沛', '滿格'];
+
+    // One Line A Day history
+    const journalVal = DB.journal[d] ?? '';
+    const recentJournals = Object.entries(DB.journal)
+      .filter(([ds, txt]) => ds !== d && txt && txt.trim())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .slice(0, 3);
+
+    // Pomodoro today stats
     const todayPomoMin = pomoLogs.filter(x => x.date === t).reduce((s, x) => s + (x.min || 0), 0);
 
-    // 7-day week strip
-    const monday = addDays(d, -((parseDate(d).getDay() + 6) % 7));
-    const weekHtml = Array.from({ length: 7 }, (_, i) => {
-      const ds = addDays(monday, i);
-      const pct = Math.round(habRate(ds) * 100);
-      return `<button class="wk-btn${ds === d ? ' on' : ''}" data-act="day" data-id="${ds}" ${ds > t ? 'disabled' : ''}>
-        <span>${WD[parseDate(ds).getDay()]}</span>
-        <span class="wk-ring num" style="--v:${pct}">${+ds.slice(8, 10)}</span>
-      </button>`;
-    }).join('');
-
-    // Segmented Habit Ring SVG
-    const C = 2 * Math.PI * 26;
-    const segLen = DB.habits.length ? C / DB.habits.length : C;
-    const ringSvg = `<svg class="kpi-mini-ring" viewBox="0 0 64 64">
-      ${DB.habits.map((h, i) => {
-        const p = Math.min(1, habVal(d, h) / h.goal);
-        const arc = Math.max(2, segLen - 6);
-        const rot = (i * 360) / DB.habits.length - 86;
-        return `<circle cx="32" cy="32" r="26" fill="none" stroke="var(--panel-2)" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="${arc} ${C}" transform="rotate(${rot} 32 32)"/>` +
-               (p > 0 ? `<circle cx="32" cy="32" r="26" fill="none" stroke="${h.color}" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="${arc * p} ${C}" transform="rotate(${rot} 32 32)"/>` : '');
-      }).join('')}
-    </svg>`;
-
-    const nextEv = evs[0] || null;
-    const waterHabit = DB.habits.find(h => h.id === 'water');
-    const waterNow = waterHabit ? habVal(d, waterHabit) : 0;
-    const waterGoal = waterHabit ? waterHabit.goal : 8;
-    const sleepVal = DB.sleep[d] ?? 7.5;
-    const journalVal = DB.journal[d] ?? '';
-
     const greeting = new Date().getHours() < 12 ? '早安' : new Date().getHours() < 18 ? '午安' : '晚安';
+    const last5 = Array.from({ length: 5 }, (_, i) => addDays(d, -(4 - i)));
+
+    return `
+      <!-- Top Bento Row (4 Cards) -->
+      <div class="nap-top">
+        <section class="nap-card">
+          <div class="xs dim">星期${WD[dt.getDay()]}</div>
+          <div class="nap-date-big num">${monthsEn[dt.getMonth()]} ${pad(dt.getDate())}</div>
+          <div class="xs" style="font-weight:700">${greeting}</div>
+          <div class="xs dim ell">${nextEv ? `下一個行程：${esc(nextEv.start)} ${esc(nextEv.title)}` : '今天接下來沒有行程'}</div>
+          <div style="margin-top:auto">
+            <div class="row xs dim num" style="margin-bottom:4px"><span>距離 ${nextYear} 還有 ${daysToNextYear} 天</span><span class="sp"></span><span>${yearPct}%</span></div>
+            <div class="bar"><i style="width:${yearPct}%"></i></div>
+          </div>
+        </section>
+
+        <section class="nap-card" style="align-items:center;justify-content:center;text-align:center">
+          <div class="nap-ring-box">
+            <svg viewBox="0 0 84 84" width="84" height="84">
+              <circle cx="42" cy="42" r="${R}" fill="none" stroke="var(--panel-2)" stroke-width="7"/>
+              <circle cx="42" cy="42" r="${R}" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(todayScore / 100) * C} ${C}" transform="rotate(-90 42 42)"/>
+            </svg>
+            <span class="num">${todayScore}%</span>
+          </div>
+          <div class="xs dim num">${dt.getFullYear()} 年 ${dt.getMonth() + 1} 月</div>
+        </section>
+
+        <section class="nap-card">
+          <div class="nap-lbl"><span>CLEAR YOUR HEAD</span><span class="xs muted">清空腦袋</span></div>
+          <textarea class="nap-textarea" id="brainDumpIn" placeholder="把腦中雜念寫下來，每行一件事…">${esc(DB.brainDump)}</textarea>
+          <div class="row">
+            <span class="xs muted">自動暫存</span>
+            <span class="sp"></span>
+            <button class="nap-step-btn" data-act="dumpToTasks">全部轉為待辦</button>
+          </div>
+        </section>
+
+        <section class="nap-card">
+          <div class="nap-lbl"><span>TOP 3</span><span class="num">${top3.filter(x => x.done).length}/3</span></div>
+          <div class="grid" style="gap:7px">
+            ${top3.map((it, idx) => `
+              <div class="row" style="gap:7px">
+                <button class="chk-btn${it.done ? ' done' : ''}" style="width:19px;height:19px" data-act="top3Toggle" data-id="${idx}">${it.done ? ic('check', 'ic-sm') : ''}</button>
+                <input class="sheet-in${it.done ? ' done-txt' : ''}" style="height:28px;border:0;background:var(--panel-2)" data-top3in="${idx}" value="${esc(it.text)}" placeholder="${['今日第一要事', '第二件事', '第三件事'][idx]}">
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      </div>
+
+      <!-- Main 2-Column Bento Body -->
+      <div class="nap-body">
+        <!-- Left Column: TODAY'S PLAN + THE LIST -->
+        <div class="nap-col">
+          <section class="nap-card" style="min-height:320px">
+            <div class="nap-lbl"><span>TODAY'S PLAN</span><span class="num">${evs.length} 項行程</span></div>
+            <div style="flex:1">
+              ${['MORNING', 'AFTERNOON', 'EVENING'].map(sec => {
+                const list = evGroups[sec];
+                if (!list.length) return '';
+                const zh = sec === 'MORNING' ? '早上' : sec === 'AFTERNOON' ? '下午' : '晚上';
+                return `<div class="nap-plan-sec">${sec}・${zh}</div>` + list.map(e => `
+                  <div class="nap-plan-row">
+                    <span class="xs dim num" style="width:46px;flex:none">${esc(e.start)}</span>
+                    <span class="nap-dot" style="background:${e.color}"></span>
+                    <div class="sp ell">
+                      <div class="sm ell" style="font-weight:700">${esc(e.title)}</div>
+                      ${e.end ? `<div class="xs dim num">到 ${esc(e.end)}</div>` : ''}
+                    </div>
+                    <button class="btn-sec" style="height:24px;padding:0 7px" data-act="focusCal" data-id="${esc(e.title)}" title="用番茄鐘專注此行程">${ic('clock', 'ic-sm')}</button>
+                  </div>
+                `).join('');
+              }).join('') || '<div class="dim sm" style="padding:24px 0">今天沒有 Google Calendar 行程</div>'}
+            </div>
+            <form id="napPlanForm" class="row" style="margin-top:8px">
+              <input id="napPlanIn" class="sheet-in" placeholder="新增今天待辦：例如 15:00 開會…">
+              <button type="submit" class="btn-pri sm">＋</button>
+            </form>
+          </section>
+
+          <section class="nap-card">
+            <div class="nap-lbl"><span>THE LIST</span><span class="num">${openTasks.length} open</span></div>
+            <form id="napListForm" class="row">
+              <input id="napListIn" class="sheet-in" placeholder="新增一項不限時間的待辦…">
+              <button type="submit" class="btn-sec" style="height:32px">新增</button>
+            </form>
+            <ul>
+              ${openTasks.slice(0, 7).map(x => `
+                <li class="nap-plan-row">
+                  <button class="chk-btn" style="width:19px;height:19px" data-act="todo" data-id="${esc(x.id)}" data-lid="${esc(x.listId || '')}"></button>
+                  <span class="sm sp ell" style="font-weight:600">${esc(x.text)}</span>
+                  <button class="btn-sec" style="height:24px;padding:0 7px" data-act="focusTask" data-id="${esc(x.text)}" title="用番茄鐘專注">${ic('clock', 'ic-sm')}</button>
+                </li>
+              `).join('') || '<li class="dim xs" style="padding:10px 0">目前沒有待辦</li>'}
+            </ul>
+          </section>
+        </div>
+
+        <!-- Right Column: 3 Rows of Bento Micro-Widgets -->
+        <div class="nap-col">
+          <!-- Row 1: WATER + SLEEP + MOVE -->
+          <div class="nap-row-3">
+            <section class="nap-card">
+              <div class="nap-lbl"><span>WATER</span><span class="xs dim">喝水</span></div>
+              <div class="row" style="margin-top:2px">
+                <div class="water-cup"><i style="height:${Math.min(100, Math.round((waterNow / waterGoal) * 100))}%"></i></div>
+                <div class="sp">
+                  <div class="num" style="font-size:26px;font-weight:900;line-height:1">${waterNow}<span class="sm dim">/${waterGoal}</span></div>
+                  <div class="nap-water-dots">${Array.from({ length: waterGoal }, (_, i) => `<i class="${i < waterNow ? 'on' : ''}"></i>`).join('')}</div>
+                  <div class="row" style="gap:6px">
+                    <button class="nap-step-btn" data-act="water" data-id="-1">−</button>
+                    <button class="nap-step-btn pri" data-act="water" data-id="1">＋</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="nap-card">
+              <div class="nap-lbl"><span>SLEEP</span><span class="xs dim num">7日均 ${sleepAvg}h</span></div>
+              <div class="row">
+                <div class="num" style="font-size:26px;font-weight:900;line-height:1">${sleepVal}<span class="sm dim">h</span></div>
+                <span class="sp"></span>
+                <button class="nap-step-btn" data-act="sleepStep" data-id="-0.5">−</button>
+                <button class="nap-step-btn pri" data-act="sleepStep" data-id="0.5">＋</button>
+              </div>
+              <div class="nap-sleep-bars">
+                ${last7.map((ds, idx) => {
+                  const v = sleep7[idx];
+                  const hPct = Math.max(12, Math.min(100, Math.round((v / 10) * 100)));
+                  return `<div class="nap-sleep-col${ds === d ? ' now' : ''}" title="${ds}：${v}h"><i style="height:${hPct}%"></i><span>${WD[parseDate(ds).getDay()]}</span></div>`;
+                }).join('')}
+              </div>
+            </section>
+
+            <section class="nap-card">
+              <div class="nap-lbl"><span>MOVE</span><span class="xs dim">目標 ${moveGoal}m</span></div>
+              <div class="row" style="margin-top:2px">
+                <div style="position:relative;width:58px;height:58px;flex:none">
+                  <svg viewBox="0 0 58 58" width="58" height="58">
+                    <circle cx="29" cy="29" r="${moveR}" fill="none" stroke="var(--panel-2)" stroke-width="6"/>
+                    <circle cx="29" cy="29" r="${moveR}" fill="none" stroke="var(--accent)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${movePct * moveC} ${moveC}" transform="rotate(-90 29 29)"/>
+                  </svg>
+                  <span class="num" style="position:absolute;inset:0;display:grid;place-items:center;font-size:15px;font-weight:800">${moveMin}</span>
+                </div>
+                <div class="grid" style="gap:5px;flex:1">
+                  <button class="nap-step-btn pri" data-act="moveStep" data-id="10">+10 分</button>
+                  <div class="row" style="gap:5px">
+                    <button class="nap-step-btn sp" data-act="moveStep" data-id="5">+5</button>
+                    <button class="nap-step-btn sp" data-act="moveStep" data-id="-5">-5</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Row 2: HABITS + READING + CHECK-IN -->
+          <div class="nap-row-mid">
+            <section class="nap-card">
+              <div class="nap-lbl"><span>HABITS</span><span class="num">${habDoneCount(d)}/${DB.habits.length} today</span></div>
+              <div>
+                ${DB.habits.slice(0, 5).map(h => {
+                  const done = habVal(d, h) >= h.goal;
+                  return `<div class="nap-plan-row" style="padding:6px 0">
+                    <button class="chk-btn${done ? ' done' : ''}" style="width:18px;height:18px" data-act="habDay" data-id="${h.id}|${d}">${done ? ic('check', 'ic-sm') : ''}</button>
+                    <span class="xs sp ell${done ? ' done-txt' : ''}" style="font-weight:600">${esc(h.name)}</span>
+                    <div class="nap-mini-dots">${last5.map(ds => `<i class="${habVal(ds, h) >= h.goal ? 'on' : ''}"></i>`).join('')}</div>
+                  </div>`;
+                }).join('')}
+              </div>
+            </section>
+
+            <section class="nap-card">
+              <div class="nap-lbl"><span>READING</span><span class="xs dim">閱讀</span></div>
+              <input class="sheet-in" style="height:26px;font-size:12px;border:0;background:transparent;padding:0;font-weight:700" id="readBookIn" value="${esc(DB.reading.book)}" placeholder="書名…">
+              <div class="num" style="font-size:24px;font-weight:900;line-height:1">${readToday} <span class="xs dim">/ ${readGoal} 頁</span></div>
+              <div class="bar"><i style="width:${Math.min(100, Math.round((readToday / readGoal) * 100))}%"></i></div>
+              <div class="xs dim num">本週共 ${readWeek} 頁</div>
+              <div class="row" style="gap:4px;margin-top:auto">
+                <button class="nap-step-btn sp" data-act="readStep" data-id="-5">-5</button>
+                <button class="nap-step-btn sp" data-act="readStep" data-id="-1">-1</button>
+                <button class="nap-step-btn pri sp" data-act="readStep" data-id="1">+1</button>
+                <button class="nap-step-btn pri sp" data-act="readStep" data-id="5">+5</button>
+              </div>
+            </section>
+
+            <section class="nap-card">
+              <div class="nap-lbl"><span>CHECK-IN</span><span class="xs dim">狀態</span></div>
+              <div>
+                <div class="xs dim">Mood 心情</div>
+                <div class="nap-checkin-row">
+                  ${moods.map((m, i) => `<button class="nap-ci-btn${ci.mood === i ? ' on' : ''}" data-act="ciMood" data-id="${i}">${m}</button>`).join('')}
+                </div>
+              </div>
+              <div style="margin-top:4px">
+                <div class="xs dim">Energy 能量</div>
+                <div class="nap-checkin-row">
+                  ${energies.map((en, i) => `<button class="nap-ci-btn${ci.energy === i ? ' on' : ''}" data-act="ciEnergy" data-id="${i}">${en}</button>`).join('')}
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Row 3: STREAKS + ONE LINE A DAY + POMODORO / YEAR FOCUS -->
+          <div class="nap-row-bot">
+            <section class="nap-card">
+              <div class="nap-lbl"><span>STREAKS</span><button class="xs" style="color:var(--accent);font-weight:700" data-act="modal" data-id="streak">＋新增</button></div>
+              <div>
+                ${DB.streaks.map(st => {
+                  const daysSince = Math.max(0, Math.floor((parseDate(t) - parseDate(st.since)) / 86400000));
+                  const pct = Math.min(100, Math.round((daysSince / Math.max(1, st.goal)) * 100));
+                  return `<div class="nap-streak-row">
+                    <div class="nap-streak-num num">${daysSince}</div>
+                    <div class="sp ell">
+                      <div class="xs ell" style="font-weight:700">${esc(st.name)}</div>
+                      <div class="bar" style="margin-top:4px"><i style="width:${pct}%"></i></div>
+                    </div>
+                    <button class="nap-step-btn" style="height:22px;font-size:10.5px;padding:0 7px" data-act="slipStreak" data-id="${st.id}" title="重設連續天數">重設</button>
+                  </div>`;
+                }).join('')}
+              </div>
+            </section>
+
+            <section class="nap-card">
+              <div class="nap-lbl"><span>ONE LINE A DAY</span><span class="xs dim">每日一句</span></div>
+              <input class="journal-in" id="journalIn" value="${esc(journalVal)}" placeholder="今天有什麼值得記住的事？">
+              <div class="grid" style="gap:5px;margin-top:2px">
+                ${recentJournals.map(([ds, txt]) => `<div class="xs dim ell"><b class="num">${ds.slice(5)}</b> ${esc(txt)}</div>`).join('') || '<div class="xs muted">寫下每天的一句話，累積成專屬日記</div>'}
+              </div>
+            </section>
+
+            <section class="nap-card" style="justify-content:space-between">
+              <div class="nap-lbl"><span>${nextYear} FOCUS</span><span class="xs dim">專注</span></div>
+              <div>
+                <div style="font-size:22px;font-weight:900;letter-spacing:-0.02em;color:var(--accent)">${esc(DB.yearGoal.word)}</div>
+                <div class="xs dim" style="margin-top:2px">今日番茄鐘 <b class="num" style="color:var(--ink)">${todayPomoMin} 分</b></div>
+              </div>
+              <button class="btn-pri sm" data-act="view" data-id="focus" style="width:100%">開啟番茄鐘專區 →</button>
+            </section>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ---------- View: Dedicated Pomodoro Focus Dashboard (Tasks + Calendar Selector & Analytics) ---------- */
+  function viewFocus() {
+    const t = todayStr();
+    const openTks = getAllTasks().filter(x => !x.done);
+    const todayEvs = getEventsForDate(t);
+    const curTargetKey = P.targetKey || (P.todoId ? `task:${P.todoId}` : '');
+
+    const todayLogs = pomoLogs.filter(x => x.date === t);
+    const todayMin = todayLogs.reduce((s, x) => s + (x.min || 0), 0);
+    const last14 = Array.from({ length: 14 }, (_, i) => addDays(t, -(13 - i)));
+    const dayMins = d => pomoLogs.filter(x => x.date === d).reduce((s, x) => s + (x.min || 0), 0);
+    const max14 = Math.max(25, ...last14.map(dayMins));
+    const weekMin = last14.slice(7).reduce((s, d) => s + dayMins(d), 0);
+
+    // Aggregate minutes by Task/Event title
+    const byWork = new Map();
+    for (const l of pomoLogs) {
+      const k = l.title || '自由專注';
+      byWork.set(k, (byWork.get(k) || 0) + (l.min || 0));
+    }
+    const workRank = [...byWork.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const maxWork = Math.max(1, workRank[0]?.[1] || 1);
+
+    const fmtTs = ms => {
+      if (!ms) return '';
+      const d = new Date(ms);
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
 
     return `
       <div class="page-head">
         <div>
-          <h1>${greeting}，${md(d)} 星期${WD[parseDate(d).getDay()]}</h1>
-          <p>${d === t ? `還有 ${openTasks.length} 項待辦・今日專注 ${todayPomoMin} 分鐘・本月安全花費每日 ${moneyFmt(Math.max(0, sf.safeToday))}` : '檢視歷史日期紀錄，點擊習慣卡可直接補打卡'}</p>
+          <h1>番茄鐘專注中心</h1>
+          <p>可指定正在做的 Google Tasks 待辦或 Google Calendar 行程，自動累積專注時間紀錄</p>
         </div>
-        <div class="week-strip">${weekHtml}</div>
       </div>
 
-      <!-- Bento KPI Row -->
-      <div class="grid g-4" style="margin-bottom:16px">
-        <section class="card kpi-card">
-          <div class="row">
-            <div>
-              <div class="xs dim">今日習慣完成</div>
-              <div class="kpi-val num" style="margin-top:6px">${doneCnt}<span class="sm dim"> / ${DB.habits.length}</span></div>
-            </div>
-            <span class="sp"></span>
-            ${ringSvg}
+      <div class="grid g-main-side" style="margin-bottom:16px">
+        <section class="card pomo-hero">
+          <div class="seg">
+            <button class="${P.mode === 'focus' ? 'on' : ''}" data-act="pomoMode" data-id="focus">專注 25 分</button>
+            <button class="${P.mode === 'short' ? 'on' : ''}" data-act="pomoMode" data-id="short">短休 5 分</button>
+            <button class="${P.mode === 'long' ? 'on' : ''}" data-act="pomoMode" data-id="long">長休 15 分</button>
           </div>
-          <div class="xs dim">整體完成度 <b class="num" style="color:var(--ink)">${Math.round(habRate(d) * 100)}%</b></div>
-        </section>
 
-        <section class="card kpi-card hero-grad">
-          <div class="row">
-            <span class="xs dim">今天還可以花（Safe to Spend）</span>
-            <span class="sp"></span>
-            <span class="xs" style="background:rgba(255,255,255,.18);padding:2px 8px;border-radius:99px">剩 ${sf.daysLeft} 天</span>
+          <div class="pomo-clock-lg num">${fmtMMSS(pLeftMs())}</div>
+
+          <div style="width:100%;max-width:400px">
+            <label class="xs dim" style="display:block;text-align:left;margin-bottom:5px">目前專注的工作（可選待辦或今日行程）</label>
+            <select id="dashPomoTarget" class="sheet-in" style="height:38px;font-size:13px">
+              <option value="">自由專注（不指定工作）</option>
+              ${openTks.length ? `<optgroup label="📋 待辦清單 (Tasks)">${openTks.map(x => `<option value="task:${esc(x.id)}" data-title="${esc(x.text)}" ${curTargetKey === 'task:' + x.id ? 'selected' : ''}>${esc(x.text)}</option>`).join('')}</optgroup>` : ''}
+              ${todayEvs.length ? `<optgroup label="📅 今日行程 (Calendar)">${todayEvs.map((ev, i) => `<option value="cal:${esc(ev.title + '|' + i)}" data-title="${esc(ev.title)}" ${curTargetKey === 'cal:' + ev.title + '|' + i || (P.source === 'cal' && P.todoTitle === ev.title) ? 'selected' : ''}>${esc(ev.start)} ${esc(ev.title)}</option>`).join('')}</optgroup>` : ''}
+            </select>
           </div>
-          <div class="kpi-val num" style="margin:6px 0">${sf.safeToday < 0 ? '-' : ''}${moneyFmt(Math.abs(sf.safeToday))}</div>
-          <div class="xs dim num">今日已花 ${moneyFmt(sf.todaySpent)} ・ 本月剩餘 ${moneyFmt(sf.remaining)}</div>
-        </section>
 
-        <section class="card kpi-card">
-          <div class="xs dim">今日待辦 & 專注</div>
-          <div class="kpi-val num" style="margin:6px 0">${todayPomoMin}<span class="sm dim"> 分鐘</span></div>
-          <div class="row">
-            <span class="xs dim">待完成 ${openTasks.length} 項</span>
-            <span class="sp"></span>
-            <button class="btn-sec" style="height:26px;font-size:11.5px" data-act="pomo">${P.running ? '暫停專注' : '開始番茄鐘'}</button>
+          <div class="row" style="gap:10px;margin-top:4px">
+            <button class="btn-pri" style="min-width:130px" data-act="pomo">${ic(P.running ? 'pause' : 'play', 'ic-sm')}<span>${P.running ? '暫停專注' : '開始專注'}</span></button>
+            <button class="btn-sec" data-act="pomoFinishNow">結束並記錄</button>
+            <button class="btn-sec" data-act="pomoReset">重設</button>
           </div>
-        </section>
-
-        <section class="card kpi-card">
-          <div class="xs dim">今日焦點行程</div>
-          ${nextEv ? `
-            <div style="margin:6px 0">
-              <div class="num" style="font-size:20px;font-weight:800">${esc(nextEv.start)}</div>
-              <div class="sm ell" style="font-weight:700">${esc(nextEv.title)}</div>
-            </div>
-            <div class="row">
-              <span class="xs dim">共 ${evs.length} 個行程</span>
-              <span class="sp"></span>
-              ${nextEv.meet_url ? `<button class="btn-sec" style="height:26px;font-size:11.5px" data-act="openurl" data-id="${esc(nextEv.meet_url)}">${ic('video', 'ic-sm')}加入會議</button>` : `<button class="btn-sec" style="height:26px;font-size:11.5px" data-act="view" data-id="cal">看月曆</button>`}
-            </div>
-          ` : `
-            <div class="sm dim" style="margin:14px 0">這天沒有排定行程</div>
-            <button class="btn-sec" style="height:26px;font-size:11.5px;width:max-content" data-act="view" data-id="cal">前往日曆</button>
-          `}
-        </section>
-      </div>
-
-      <!-- Habitlark Water-Fill Cards -->
-      <section class="card" style="margin-bottom:16px">
-        <div class="card-head">
-          <h2>${ic('habits')} 今日習慣打卡</h2>
-          <div class="row">
-            <button class="btn-sec" data-act="modal" data-id="habit">${ic('plus', 'ic-sm')}新增習慣</button>
-            <button class="btn-sec" data-act="view" data-id="habits">查看熱力牆 →</button>
-          </div>
-        </div>
-        <div class="hab-grid">
-          ${DB.habits.map(h => {
-            const v = habVal(d, h);
-            const pct = Math.min(100, Math.round((v / h.goal) * 100));
-            const full = v >= h.goal;
-            const st = habStreak(h);
-            return `<div class="hab-card${full ? ' full' : ''}" style="--c:${h.color};--v:${pct}">
-              <div class="hab-fill"></div>
-              <div class="row">
-                <span class="hab-ic">${ic(h.icon || 'check')}</span>
-                <span class="sp"></span>
-                ${st > 0 ? `<span class="hab-streak num">${ic('flame', 'ic-sm')}${st}</span>` : ''}
-              </div>
-              <div class="hab-name">${esc(h.name)}</div>
-              <div class="row" style="margin-top:6px">
-                <span class="xs num" style="font-weight:700">${h.goal > 1 ? `${v} / ${h.goal} ${esc(h.unit || '')}` : full ? '已完成' : '尚未打卡'}</span>
-                <span class="sp"></span>
-                <button class="hab-chk" data-act="hab" data-id="${h.id}" title="${full ? '重設今日' : '記錄進度'}">
-                  ${full || h.goal === 1 ? ic('check', 'ic-sm') : `+${h.step || 1}`}
-                </button>
-              </div>
-            </div>`;
-          }).join('')}
-        </div>
-      </section>
-
-      <!-- Lower Split: Tasks + Timeline & Micro-Trackers -->
-      <div class="grid g-main-side">
-        <section class="card">
-          <div class="card-head">
-            <h2>${ic('check')} 待辦清單 ${G.connected ? '<span class="xs good">Google Tasks</span>' : '<span class="xs dim">本機</span>'}</h2>
-            <span class="xs dim num">${openTasks.length} 項未完成</span>
-          </div>
-          <ul>
-            ${tasks.slice(0, 10).map(x => `
-              <li class="list-row">
-                <button class="chk-btn${x.done ? ' done' : ''}" data-act="todo" data-id="${esc(x.id)}" data-lid="${esc(x.listId || '')}">
-                  ${x.done ? ic('check', 'ic-sm') : ''}
-                </button>
-                <div class="sp">
-                  <div class="${x.done ? 'done-txt' : ''}" style="font-weight:600">${esc(x.text)}</div>
-                  ${x.due ? `<div class="xs ${!x.done && x.due < t ? 'bad' : 'dim'} num">${esc(x.due)}${x.dueTime ? ' ' + esc(x.dueTime) : ''}</div>` : ''}
-                </div>
-                ${!x.done ? `<button class="btn-sec" style="height:28px;padding:0 9px" data-act="focusTask" data-id="${esc(x.text)}" title="用番茄鐘做這項">${ic('clock', 'ic-sm')}</button>` : ''}
-              </li>
-            `).join('') || '<li class="dim sm">目前沒有待辦，可在上方快速輸入新增！</li>'}
-          </ul>
         </section>
 
         <div class="grid">
-          <section class="card">
-            <div class="card-head">
-              <h2>${ic('cal')} 今日行程時間軸</h2>
-              <span class="xs dim">${G.connected ? 'Google Calendar' : '範例排程'}</span>
-            </div>
-            <ul>
-              ${evs.map(e => `
-                <li class="ev-row">
-                  <span class="xs num dim">${esc(e.start)}</span>
-                  <span class="ev-bar" style="--c:${e.color}"></span>
-                  <div class="ell">
-                    <div style="font-weight:700" class="ell">${esc(e.title)}</div>
-                    ${e.end ? `<div class="xs dim num">到 ${esc(e.end)}</div>` : ''}
-                  </div>
-                  ${e.meet_url ? `<button class="btn-sec" style="height:26px;font-size:11px" data-act="openurl" data-id="${esc(e.meet_url)}">加入</button>` : ''}
-                </li>
-              `).join('') || '<li class="dim sm">今日沒有行程</li>'}
-            </ul>
-          </section>
+          <div class="grid g-2">
+            <section class="card">
+              <div class="xs dim">今日專注</div>
+              <div class="kpi-val num" style="margin-top:6px">${todayMin}<span class="sm dim"> 分鐘</span></div>
+              <div class="xs dim num" style="margin-top:4px">${todayLogs.length} 段專注</div>
+            </section>
+            <section class="card">
+              <div class="xs dim">近 7 天總計</div>
+              <div class="kpi-val num" style="margin-top:6px">${(weekMin / 60).toFixed(1)}<span class="sm dim"> 小時</span></div>
+              <div class="xs dim num" style="margin-top:4px">${weekMin} 分鐘</div>
+            </section>
+          </div>
 
-          <!-- Not Another Planner Style Micro-Trackers -->
           <section class="card">
-            <div class="card-head"><h2>每日狀態微紀錄</h2></div>
-            <div class="row" style="margin-bottom:14px">
-              <div class="water-cup"><i style="height:${Math.min(100, Math.round((waterNow / waterGoal) * 100))}%"></i></div>
-              <div class="sp">
-                <div class="xs dim">喝水進度</div>
-                <div class="num" style="font-size:20px;font-weight:800">${waterNow} <span class="xs dim">/ ${waterGoal} 杯</span></div>
-              </div>
-              <button class="btn-sec" data-act="water" data-id="-1">−</button>
-              <button class="btn-pri sm" data-act="water" data-id="1">＋1 杯</button>
-            </div>
-            <div style="margin-bottom:12px">
-              <div class="row" style="margin-bottom:4px">
-                <span class="xs dim">昨晚睡眠</span><span class="sp"></span><b class="num">${sleepVal} 小時</b>
-              </div>
-              <input class="range-in" type="range" min="3" max="12" step="0.5" value="${sleepVal}" data-range="sleep">
-            </div>
-            <div>
-              <div class="xs dim" style="margin-bottom:5px">今日一句話覆盤（自動儲存）</div>
-              <input class="journal-in" id="journalIn" value="${esc(journalVal)}" placeholder="今天最值得記住的一件事…">
+            <div class="card-head"><h2>近 14 天專注時長</h2></div>
+            <div class="bars-chart" style="height:130px">
+              ${last14.map(ds => `<button class="${ds === t ? 'on' : ''}" title="${ds}：${dayMins(ds)} 分鐘"><i style="height:${Math.max(4, (dayMins(ds) / max14) * 100)}%"></i></button>`).join('')}
             </div>
           </section>
         </div>
+      </div>
+
+      <div class="grid g-2">
+        <section class="card">
+          <div class="card-head"><h2>各工作／行程累計專注時間</h2></div>
+          <div class="grid" style="gap:10px">
+            ${workRank.map(([name, mins]) => `
+              <div>
+                <div class="row xs" style="margin-bottom:4px"><b class="ell">${esc(name)}</b><span class="sp"></span><b class="num">${mins} 分鐘</b></div>
+                <div class="bar"><i style="width:${Math.round((mins / maxWork) * 100)}%"></i></div>
+              </div>
+            `).join('') || '<div class="dim sm">尚未有專注紀錄，開始第一段番茄鐘吧！</div>'}
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>專注歷史紀錄</h2><span class="xs dim num">共 ${pomoLogs.length} 筆</span></div>
+          <ul style="max-height:280px;overflow-y:auto">
+            ${pomoLogs.slice().reverse().slice(0, 30).map(l => `
+              <li class="list-row">
+                <span class="cat-tag" style="--c:${l.source === 'cal' ? '#60a5fa' : l.source === 'task' ? '#34d399' : '#94a3b8'}">${l.source === 'cal' ? '行程' : l.source === 'task' ? '待辦' : '自由'}</span>
+                <div class="sp ell">
+                  <div class="sm ell" style="font-weight:600">${esc(l.title || '自由專注')}</div>
+                  <div class="xs dim num">${esc(l.date)}${l.startAt ? ` ・ ${fmtTs(l.startAt)} - ${fmtTs(l.at)}` : ''}</div>
+                </div>
+                <b class="num">${l.min} 分</b>
+                <button class="btn-sec" style="height:24px;padding:0 6px" data-act="delPomoLog" data-id="${l.id}" title="刪除">${ic('trash', 'ic-sm')}</button>
+              </li>
+            `).join('') || '<li class="dim sm">尚無專注紀錄</li>'}
+          </ul>
+        </section>
       </div>
     `;
   }
@@ -906,19 +1143,46 @@
       `;
     }).join('');
 
-    // Mini 28-day calendar for selected habit in right detail panel
-    let detailHtml = '<div class="dim sm" style="padding:40px 10px;text-align:center">點選左側習慣檢視詳細紀錄</div>';
+    // Mini 28-day calendar + inline editor for selected habit in right detail panel
+    let detailHtml = '<div class="dim sm" style="padding:40px 10px;text-align:center">左鍵點選左側任一習慣即可編輯或檢視紀錄</div>';
     if (selHabit) {
       const last28 = Array.from({ length: 28 }, (_, i) => addDays(t, -(27 - i)));
+      const colorOpts = [
+        ['#60a5fa', '天空藍'], ['#34d399', '翠綠'], ['#fb923c', '活力橘'],
+        ['#facc15', '暖陽黃'], ['#a78bfa', '靛紫'], ['#f472b6', '玫瑰粉']
+      ];
       detailHtml = `
-        <div class="row" style="margin-bottom:14px">
+        <div class="row" style="margin-bottom:12px">
           <span class="tt-hab-avatar" style="background:${selHabit.color}">${ic(selHabit.icon || 'check', 'ic-sm')}</span>
           <div class="sp ell">
             <div style="font-size:16px;font-weight:800" class="ell">${esc(selHabit.name)}</div>
             <div class="xs dim">時段：${esc(selHabit.group || '其他')}・目標 ${selHabit.goal}${esc(selHabit.unit || '次')}/天</div>
           </div>
-          <button class="btn-sec" style="height:28px;padding:0 8px" data-act="delHabit" data-id="${selHabit.id}" title="刪除習慣">${ic('trash', 'ic-sm')}</button>
+          <button class="btn-sec" style="height:28px;padding:0 8px;color:var(--bad)" data-act="delHabit" data-id="${selHabit.id}" title="刪除習慣">${ic('trash', 'ic-sm')}</button>
         </div>
+
+        <form id="editHabitForm" data-hid="${selHabit.id}" class="grid" style="gap:8px;padding:12px;border-radius:12px;background:var(--panel-2);margin-bottom:14px">
+          <div class="xs dim" style="font-weight:700">編輯此習慣</div>
+          <label class="field">名稱<input name="name" value="${esc(selHabit.name)}" required></label>
+          <div class="grid g-2" style="gap:8px">
+            <label class="field">時段分組<select name="group">
+              ${groups.map(g => `<option value="${g}" ${(selHabit.group || '其他') === g ? 'selected' : ''}>${g}</option>`).join('')}
+            </select></label>
+            <label class="field">代表色<select name="color">
+              ${colorOpts.map(([hex, lbl]) => `<option value="${hex}" ${selHabit.color === hex ? 'selected' : ''}>${lbl}</option>`).join('')}
+            </select></label>
+          </div>
+          <div class="grid g-2" style="gap:8px">
+            <label class="field">每日目標<input name="goal" type="number" min="1" value="${selHabit.goal || 1}" required></label>
+            <label class="field">單位<input name="unit" value="${esc(selHabit.unit || '')}" placeholder="分鐘 / 頁 / 杯"></label>
+          </div>
+          <div class="row" style="margin-top:2px">
+            <button type="button" class="btn-sec" style="color:var(--bad)" data-act="delHabit" data-id="${selHabit.id}">刪除</button>
+            <span class="sp"></span>
+            <button type="submit" class="btn-pri sm">儲存修改</button>
+          </div>
+        </form>
+
         <div class="grid g-2" style="margin-bottom:14px">
           <div style="background:var(--panel-2);padding:10px;border-radius:12px">
             <div class="xs dim">累計打卡</div>
@@ -943,7 +1207,7 @@
       <div class="page-head">
         <div>
           <h1>習慣</h1>
-          <p>點擊任一天圓點即可快速打卡，右側可切換「熱力圖」檢視方式</p>
+          <p>左鍵點選任一習慣可於右側直接編輯或刪除，點擊圓點快速打卡</p>
         </div>
         <div class="row">
           <div class="seg">
@@ -1634,7 +1898,7 @@
         <section class="card">
           <div class="card-head"><h2>關於 Focus Island</h2></div>
           <div class="set-row">
-            <div><div style="font-weight:600">Focus Island v0.5.4</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
+            <div><div style="font-weight:600">Focus Island v0.5.5</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
             <button class="btn-sec" data-act="checkUpd">檢查更新</button>
           </div>
           <div class="set-row">
@@ -1764,6 +2028,18 @@
           <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">加入時間軸</button></div>
         </form>
       `;
+    } else if (type === 'streak') {
+      card.innerHTML = `
+        <h2 style="font-size:17px">新增連續紀錄 (Streak)</h2>
+        <form id="modalForm" data-mtype="streak" class="grid">
+          <label class="field">項目名稱<input name="name" required placeholder="例如：不喝含糖飲料 / 早睡不熬夜"></label>
+          <div class="grid g-2">
+            <label class="field">開始日期<input name="since" type="date" value="${todayStr()}" required></label>
+            <label class="field">目標天數<input name="goal" type="number" min="1" value="30" required></label>
+          </div>
+          <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">新增紀錄</button></div>
+        </form>
+      `;
     }
     bd.hidden = false;
     card.querySelector('input')?.focus();
@@ -1776,7 +2052,7 @@
     renderNav();
     renderSidebarPomo();
     updateTopStatus();
-    const views = { today: viewToday, tasks: viewTasks, habits: viewHabits, cal: viewCal, notes: viewNotes, projects: viewProjects, money: viewMoney, life: viewLife, settings: viewSettings };
+    const views = { today: viewToday, focus: viewFocus, tasks: viewTasks, habits: viewHabits, cal: viewCal, notes: viewNotes, projects: viewProjects, money: viewMoney, life: viewLife, settings: viewSettings };
     $('#viewport').innerHTML = (views[UI.view] || viewToday)();
   }
 
@@ -1791,7 +2067,142 @@
       case 'day': UI.day = id; render(); break;
       case 'accent': DB.accent = id; saveDB(); applyTheme(); break;
       case 'pomo': togglePomo(); break;
-      case 'focusTask': togglePomo(id); showToast(`開始專注：${id}`); break;
+      case 'focusTask': togglePomo(id, 'task'); showToast(`開始專注待辦：${id}`); break;
+      case 'focusCal': togglePomo(id, 'cal'); showToast(`開始專注行程：${id}`); break;
+      case 'pomoMode': {
+        const mins = id === 'short' ? 5 : id === 'long' ? 15 : 25;
+        P.mode = id;
+        P.running = false;
+        P.endAt = 0;
+        P.startAt = 0;
+        P.remMs = mins * 60e3;
+        savePomo();
+        renderSidebarPomo();
+        render();
+        break;
+      }
+      case 'pomoReset': {
+        const mins = P.mode === 'short' ? 5 : P.mode === 'long' ? 15 : 25;
+        P.running = false;
+        P.endAt = 0;
+        P.startAt = 0;
+        P.remMs = mins * 60e3;
+        savePomo();
+        renderSidebarPomo();
+        render();
+        break;
+      }
+      case 'pomoFinishNow': {
+        const mins = P.mode === 'short' ? 5 : P.mode === 'long' ? 15 : 25;
+        const totalMs = mins * 60e3;
+        const elapsedMs = Math.max(0, totalMs - pLeftMs());
+        const loggedMin = Math.max(1, Math.round(elapsedMs / 60000));
+        const now = Date.now();
+        pomoLogs.push({
+          id: uid(),
+          date: todayStr(),
+          min: loggedMin,
+          title: P.todoTitle || '',
+          source: P.source || (P.todoTitle ? 'task' : 'free'),
+          startAt: P.startAt || (now - elapsedMs),
+          at: now
+        });
+        P.running = false;
+        P.endAt = 0;
+        P.startAt = 0;
+        P.remMs = totalMs;
+        savePomo();
+        savePomoLogs();
+        showToast(`已記錄 ${loggedMin} 分鐘專注${P.todoTitle ? `（${P.todoTitle}）` : ''}`);
+        render();
+        break;
+      }
+      case 'delPomoLog': {
+        pomoLogs = pomoLogs.filter(x => x.id !== id);
+        savePomoLogs();
+        showToast('已刪除專注紀錄');
+        render();
+        break;
+      }
+      case 'dumpToTasks': {
+        const lines = String(DB.brainDump || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        if (!lines.length) { showToast('清空腦袋目前是空的'); break; }
+        for (const text of lines) {
+          if (G.connected) {
+            try {
+              const created = await invoke('google_add_task', { listId: G.defaultListId, title: text, dueDate: UI.day, notes: null });
+              if (created) G.tasks.unshift(created);
+            } catch (_) {}
+          } else {
+            localTodos.unshift({ id: uid(), listId: 'inbox', text, due: UI.day, dueTime: '', done: false });
+          }
+        }
+        if (!G.connected) saveLocalTodos();
+        DB.brainDump = '';
+        saveDB();
+        showToast(`已將 ${lines.length} 項想法轉為待辦`);
+        render();
+        break;
+      }
+      case 'top3Toggle': {
+        const idx = parseInt(id, 10);
+        const d = UI.day;
+        if (!DB.top3[d]) DB.top3[d] = [{ text: '', done: false }, { text: '', done: false }, { text: '', done: false }];
+        if (DB.top3[d][idx]) {
+          DB.top3[d][idx].done = !DB.top3[d][idx].done;
+          saveDB();
+          render();
+        }
+        break;
+      }
+      case 'sleepStep': {
+        const d = UI.day;
+        const cur = DB.sleep[d] ?? 7.5;
+        DB.sleep[d] = Math.max(0, Math.min(16, Math.round((cur + parseFloat(id)) * 2) / 2));
+        saveDB();
+        render();
+        break;
+      }
+      case 'moveStep': {
+        const d = UI.day;
+        DB.move[d] = Math.max(0, (DB.move[d] || 0) + parseInt(id, 10));
+        saveDB();
+        render();
+        break;
+      }
+      case 'readStep': {
+        const d = UI.day;
+        DB.reading.logs[d] = Math.max(0, (DB.reading.logs[d] || 0) + parseInt(id, 10));
+        saveDB();
+        render();
+        break;
+      }
+      case 'ciMood': {
+        const d = UI.day;
+        DB.checkin[d] = DB.checkin[d] || { mood: -1, energy: -1 };
+        DB.checkin[d].mood = parseInt(id, 10);
+        saveDB();
+        render();
+        break;
+      }
+      case 'ciEnergy': {
+        const d = UI.day;
+        DB.checkin[d] = DB.checkin[d] || { mood: -1, energy: -1 };
+        DB.checkin[d].energy = parseInt(id, 10);
+        saveDB();
+        render();
+        break;
+      }
+      case 'slipStreak': {
+        const st = DB.streaks.find(x => x.id === id);
+        if (st) {
+          st.since = todayStr();
+          saveDB();
+          showToast(`已重設「${st.name}」的連續紀錄`);
+          render();
+        }
+        break;
+      }
       case 'openurl': invoke('open_external_url', { url: id }).catch(() => {}); break;
       case 'modal': openModal(id); break;
       case 'closeModal': closeModal(); break;
@@ -2011,6 +2422,29 @@
   });
 
   document.addEventListener('change', e => {
+    if (e.target.id === 'dashPomoTarget') {
+      const val = e.target.value;
+      const opt = e.target.selectedOptions?.[0];
+      const title = opt?.dataset?.title || '';
+      P.targetKey = val;
+      if (val.startsWith('task:')) {
+        P.todoId = val.slice(5);
+        P.todoTitle = title;
+        P.source = 'task';
+      } else if (val.startsWith('cal:')) {
+        P.todoId = '';
+        P.todoTitle = title;
+        P.source = 'cal';
+      } else {
+        P.todoId = '';
+        P.todoTitle = '';
+        P.source = 'free';
+      }
+      savePomo();
+      renderSidebarPomo();
+      showToast(title ? `已指定專注項目：${title}` : '已切換為自由專注');
+      return;
+    }
     if (e.target.id === 'moneyMonthPick') {
       UI.moneyMonth = e.target.value || todayStr().slice(0, 7);
       render();
@@ -2055,6 +2489,23 @@
   });
 
   document.addEventListener('input', e => {
+    if (e.target.id === 'brainDumpIn') {
+      DB.brainDump = e.target.value;
+      saveDB();
+      return;
+    }
+    if (e.target.dataset.top3in !== undefined) {
+      const idx = parseInt(e.target.dataset.top3in, 10);
+      const d = UI.day;
+      if (!DB.top3[d]) DB.top3[d] = [{ text: '', done: false }, { text: '', done: false }, { text: '', done: false }];
+      if (DB.top3[d][idx]) { DB.top3[d][idx].text = e.target.value; saveDB(); }
+      return;
+    }
+    if (e.target.id === 'readBookIn') {
+      DB.reading.book = e.target.value;
+      saveDB();
+      return;
+    }
     if (e.target.id === 'moneySearchIn') {
       UI.moneyQuery = e.target.value;
       render();
@@ -2096,6 +2547,73 @@
   });
 
   document.addEventListener('submit', async e => {
+    if (e.target.id === 'editHabitForm') {
+      e.preventDefault();
+      const hid = e.target.dataset.hid;
+      const h = DB.habits.find(x => x.id === hid);
+      if (!h) return;
+      const fd = new FormData(e.target);
+      const name = String(fd.get('name') || '').trim();
+      if (!name) return;
+      h.name = name;
+      h.group = String(fd.get('group') || '其他');
+      h.color = String(fd.get('color') || h.color || '#60a5fa');
+      h.goal = Math.max(1, +fd.get('goal') || 1);
+      h.unit = String(fd.get('unit') || '').trim();
+      saveDB();
+      showToast(`已更新習慣「${h.name}」`);
+      render();
+      return;
+    }
+
+    if (e.target.id === 'napPlanForm') {
+      e.preventDefault();
+      const inp = $('#napPlanIn');
+      const raw = (inp?.value || '').trim();
+      if (!raw) return;
+      inp.value = '';
+      const tm = raw.match(/([01]?\d|2[0-3]):[0-5]\d/)?.[0] || '';
+      const text = raw.replace(tm, '').replace(/\s+/g, ' ').trim() || raw;
+      if (G.connected) {
+        try {
+          const created = await invoke('google_add_task', { listId: G.defaultListId, title: text, dueDate: UI.day, notes: tm ? `[${tm}]` : null });
+          if (created) G.tasks.unshift(created);
+          showToast(`已加入今日計畫：${text}`);
+        } catch (err) {
+          showToast('新增失敗：' + err);
+        }
+      } else {
+        localTodos.unshift({ id: uid(), listId: 'inbox', text, due: UI.day, dueTime: tm, done: false });
+        saveLocalTodos();
+        showToast(`已加入今日計畫：${text}`);
+      }
+      render();
+      return;
+    }
+
+    if (e.target.id === 'napListForm') {
+      e.preventDefault();
+      const inp = $('#napListIn');
+      const text = (inp?.value || '').trim();
+      if (!text) return;
+      inp.value = '';
+      if (G.connected) {
+        try {
+          const created = await invoke('google_add_task', { listId: G.defaultListId, title: text, dueDate: null, notes: null });
+          if (created) G.tasks.unshift(created);
+          showToast(`已新增待辦：${text}`);
+        } catch (err) {
+          showToast('新增失敗：' + err);
+        }
+      } else {
+        localTodos.unshift({ id: uid(), listId: 'inbox', text, due: '', dueTime: '', done: false });
+        saveLocalTodos();
+        showToast(`已新增待辦：${text}`);
+      }
+      render();
+      return;
+    }
+
     if (e.target.id === 'sheetAddForm') {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -2286,6 +2804,18 @@
           saveDB();
           showToast('已加入甘特時間軸');
         }
+      } else if (type === 'streak') {
+        const name = String(fd.get('name') || '').trim();
+        if (name) {
+          DB.streaks.push({
+            id: uid(),
+            name,
+            since: String(fd.get('since') || todayStr()),
+            goal: Math.max(1, parseInt(fd.get('goal'), 10) || 30)
+          });
+          saveDB();
+          showToast(`已新增連續紀錄「${name}」`);
+        }
       }
       closeModal();
       render();
@@ -2339,23 +2869,42 @@
   syncGoogle(false);
   setInterval(() => {
     if (P.running && pLeftMs() <= 0) {
+      const mins = P.mode === 'short' ? 5 : P.mode === 'long' ? 15 : 25;
+      const now = Date.now();
       P.running = false;
-      P.remMs = 25 * 60e3;
-      pomoLogs.push({ id: uid(), date: todayStr(), min: 25, title: P.todoTitle || '', at: Date.now() });
+      P.endAt = 0;
+      P.remMs = mins * 60e3;
+      if (P.mode === 'focus') {
+        pomoLogs.push({
+          id: uid(),
+          date: todayStr(),
+          min: mins,
+          title: P.todoTitle || '',
+          source: P.source || (P.todoTitle ? 'task' : 'free'),
+          startAt: P.startAt || (now - mins * 60e3),
+          at: now
+        });
+        savePomoLogs();
+      }
+      P.startAt = 0;
       savePomo();
-      savePomoLogs();
-      showToast('專注時間到！已記錄 25 分鐘');
+      showToast(P.mode === 'focus' ? `專注時間到！已記錄 ${mins} 分鐘` : '休息結束，準備開始下一輪專注！');
       invoke('show_notification', {
         payload: {
           id: uid(),
           title: P.todoTitle ? `專注完成：${P.todoTitle}` : '專注時間到',
-          body: '已完成 25 分鐘專注，起來休息一下吧',
+          body: P.mode === 'focus' ? `已完成 ${mins} 分鐘專注，起來休息一下吧` : '休息結束，準備開始下一輪專注',
           time_label: '',
           kind: 'pomo',
           task_id: null,
           list_id: null
         }
       }).catch(() => {});
+      if (UI.view === 'focus' || UI.view === 'today') render();
+    }
+    if (UI.view === 'focus') {
+      const clk = $('.pomo-clock-lg');
+      if (clk) clk.textContent = fmtMMSS(pLeftMs());
     }
     renderSidebarPomo();
     updateTopStatus();

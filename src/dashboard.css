@@ -1297,6 +1297,191 @@ ul { list-style: none; }
 .set-sw input:checked + i { background: var(--accent); }
 .set-sw input:checked + i::after { transform: translateX(18px); }
 
+/* ---------- Not Another Planner 1:1 Bento Homepage ---------- */
+.nap-top {
+  display: grid;
+  grid-template-columns: 1.35fr 0.72fr 1.55fr 1.15fr;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.nap-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1.62fr);
+  gap: 12px;
+  align-items: start;
+}
+.nap-col { display: flex; flex-direction: column; gap: 12px; }
+.nap-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.nap-row-mid { display: grid; grid-template-columns: 1.35fr 0.95fr 1fr; gap: 12px; }
+.nap-row-bot { display: grid; grid-template-columns: 1.05fr 1.25fr 0.85fr; gap: 12px; }
+
+.nap-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.nap-lbl {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.nap-date-big {
+  font-size: 42px;
+  font-weight: 900;
+  line-height: 0.96;
+  letter-spacing: -0.03em;
+  color: var(--accent);
+}
+.nap-ring-box {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  margin: 4px auto;
+}
+.nap-ring-box span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  font-weight: 800;
+}
+.nap-textarea {
+  width: 100%;
+  min-height: 76px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 9px 11px;
+  color: var(--ink);
+  font: 12.5px/1.55 inherit;
+  resize: none;
+  outline: none;
+}
+.nap-textarea:focus { border-color: var(--accent); }
+
+.nap-plan-sec {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.nap-plan-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.nap-plan-row:last-child { border-bottom: 0; }
+.nap-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--accent); }
+
+.nap-water-dots { display: flex; gap: 4px; margin: 6px 0 8px; }
+.nap-water-dots i {
+  width: 7px;
+  height: 12px;
+  border-radius: 99px;
+  background: var(--panel-2);
+}
+.nap-water-dots i.on { background: var(--accent); }
+
+.nap-sleep-bars {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  align-items: end;
+  height: 56px;
+  margin-top: auto;
+}
+.nap-sleep-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  height: 100%;
+  justify-content: flex-end;
+}
+.nap-sleep-col i {
+  width: 100%;
+  max-width: 16px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 68%, var(--panel-2));
+}
+.nap-sleep-col.now i { background: var(--accent); }
+.nap-sleep-col span { font-size: 10px; color: var(--muted); }
+
+.nap-step-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 99px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.nap-step-btn:hover { background: var(--hover); }
+.nap-step-btn.pri { background: var(--accent); color: #fff; border-color: transparent; }
+
+.nap-checkin-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-top: 4px; }
+.nap-ci-btn {
+  padding: 6px 2px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid transparent;
+  font-size: 10.5px;
+  color: var(--dim);
+  text-align: center;
+}
+.nap-ci-btn:hover { border-color: var(--line-strong); color: var(--ink); }
+.nap-ci-btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+.nap-mini-dots { display: flex; gap: 3px; align-items: center; }
+.nap-mini-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--panel-2); }
+.nap-mini-dots i.on { background: var(--accent); }
+
+.nap-streak-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.nap-streak-row:last-child { border-bottom: 0; }
+.nap-streak-num { font-size: 24px; font-weight: 900; line-height: 1; min-width: 34px; text-align: center; }
+
+/* ---------- Dedicated Pomodoro Focus Dashboard ---------- */
+.pomo-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 26px 20px;
+}
+.pomo-clock-lg {
+  font-size: 64px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+@media (max-width: 1180px) {
+  .nap-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nap-body, .nap-row-3, .nap-row-mid, .nap-row-bot { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 1120px) {
   .g-4, .sheet-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .g-main-side, .g-cal, .tt-hab-layout, .tt-task-layout, .sam-cal-layout, .set-layout { grid-template-columns: minmax(0, 1fr); }
