@@ -150,9 +150,13 @@ fn notify_done_event(app: AppHandle, task_id: String, list_id: String) -> Result
     Ok(())
 }
 
-#[tauri::command]
-pub(crate) fn is_dashboard_open() -> bool {
+pub(crate) fn dashboard_is_open() -> bool {
     DASHBOARD_OPEN.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+fn is_dashboard_open() -> bool {
+    dashboard_is_open()
 }
 
 #[tauri::command]
