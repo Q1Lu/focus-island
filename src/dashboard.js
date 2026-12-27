@@ -276,17 +276,74 @@
     render();
   }
 
+  function parseTaskTime(notes) {
+    if (!notes) return '';
+    const m = notes.match(/\[([01]?\d|2[0-3]):([0-5]\d)\]/);
+    return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
+  }
+  function taskDeadlineMs(due, dueTime) {
+    if (!due) return null;
+    const iso = dueTime ? `${due}T${dueTime}:00` : `${due}T23:59:59.999`;
+    const t = new Date(iso).getTime();
+    return Number.isFinite(t) ? t : null;
+  }
+  function fmtMsLeft(ms) {
+    const neg = ms < 0;
+    ms = Math.abs(ms);
+    const d = Math.floor(ms / 864e5);
+    const h = Math.floor(ms / 36e5) % 24;
+    const m = Math.floor(ms / 6e4) % 60;
+    const s = Math.floor(ms / 1e3) % 60;
+    const x = Math.floor(ms % 1000);
+    return (neg ? '已逾期 ' : '剩 ') + (d ? d + '天 ' : '') + `${pad(h)}:${pad(m)}:${pad(s)}.${String(x).padStart(3, '0')}`;
+  }
+  const cdLevel = ms => ms < 0 ? 'over' : ms < 36e5 ? 'urgent' : ms < 864e5 ? 'soon' : 'ok';
+
+  let taskCdRaf = 0;
+  function tickTaskCd() {
+    taskCdRaf = 0;
+    if (UI.view !== 'tasks') return;
+    const now = Date.now();
+    const els = document.querySelectorAll('.tk-cdn[data-dl]');
+    if (!els.length) return;
+    for (const el of els) {
+      const dl = Number(el.dataset.dl);
+      if (!Number.isFinite(dl)) continue;
+      const diff = dl - now;
+      el.textContent = fmtMsLeft(diff);
+      const cls = 'tk-cdn ' + cdLevel(diff);
+      if (el.className !== cls) el.className = cls;
+    }
+    taskCdRaf = requestAnimationFrame(tickTaskCd);
+  }
+  function startTaskCd() {
+    if (taskCdRaf) cancelAnimationFrame(taskCdRaf);
+    if (UI.view === 'tasks') taskCdRaf = requestAnimationFrame(tickTaskCd);
+  }
+
   function getAllTasks() {
     if (G.connected) {
-      return G.tasks.map(t => ({
-        id: t.id, listId: t.list_id, listTitle: t.list_title || '', text: t.title, due: t.due || '', notes: t.notes || '',
-        done: !!t.done, isGoogle: true
-      }));
+      return G.tasks.map(t => {
+        const due = t.due || '';
+        const notes = t.notes || '';
+        const dueTime = parseTaskTime(notes);
+        return {
+          id: t.id, listId: t.list_id, listTitle: t.list_title || '', text: t.title, due, dueTime, notes,
+          dl: taskDeadlineMs(due, dueTime),
+          done: !!t.done, isGoogle: true
+        };
+      });
     }
-    return localTodos.map(t => ({
-      id: t.id, listId: t.listId || 'inbox', listTitle: t.listTitle || '收集箱', text: t.text, due: t.due || '', dueTime: t.dueTime || '', notes: t.notes || '',
-      done: !!t.done, isGoogle: false
-    }));
+    return localTodos.map(t => {
+      const due = t.due || '';
+      const notes = t.notes || '';
+      const dueTime = t.dueTime || parseTaskTime(notes);
+      return {
+        id: t.id, listId: t.listId || 'inbox', listTitle: t.listTitle || '收集箱', text: t.text, due, dueTime, notes,
+        dl: taskDeadlineMs(due, dueTime),
+        done: !!t.done, isGoogle: false
+      };
+    });
   }
 
   function getEventsForDate(dateStr) {
@@ -1034,16 +1091,20 @@
           ` : ''}
 
           <div>
-            ${openList.map(x => `
+            ${openList.map(x => {
+              const cdHtml = x.dl ? `<span class="tk-cdn ${cdLevel(x.dl - Date.now())}" data-dl="${x.dl}">${fmtMsLeft(x.dl - Date.now())}</span>` : '';
+              return `
               <div class="tt-task-row${selTask && selTask.id === x.id ? ' sel' : ''}" data-act="taskSel" data-id="${esc(x.id)}">
                 <button class="tt-sq-chk" data-act="todo" data-id="${esc(x.id)}" data-lid="${esc(x.listId || '')}" title="完成"></button>
                 <div class="sp ell">
                   <div style="font-weight:600" class="ell">${esc(x.text)}</div>
                   ${x.due ? `<div class="xs ${x.due < t ? 'bad' : 'dim'} num">${esc(x.due)}${x.dueTime ? ' ' + esc(x.dueTime) : ''}</div>` : ''}
                 </div>
+                ${cdHtml}
                 <button class="btn-sec" style="height:26px;padding:0 8px" data-act="focusTask" data-id="${esc(x.text)}" title="用番茄鐘做這項">${ic('clock', 'ic-sm')}</button>
               </div>
-            `).join('') || (UI.taskList !== 'done' ? '<div class="dim sm" style="padding:16px 4px">這個清單目前沒有未完成任務</div>' : '')}
+            `;
+            }).join('') || (UI.taskList !== 'done' ? '<div class="dim sm" style="padding:16px 4px">這個清單目前沒有未完成任務</div>' : '')}
           </div>
 
           ${doneList.length ? `
@@ -1074,6 +1135,7 @@
             <div class="grid" style="gap:10px;margin-bottom:14px">
               <div class="row xs dim"><span>狀態</span><span class="sp"></span><b style="color:${selTask.done ? 'var(--good)' : 'var(--ink)'}">${selTask.done ? '已完成' : '進行中'}</b></div>
               <div class="row xs dim"><span>到期日</span><span class="sp"></span><b class="num" style="color:var(--ink)">${esc(selTask.due || '無期限')}${selTask.dueTime ? ' ' + esc(selTask.dueTime) : ''}</b></div>
+              ${!selTask.done && selTask.dl ? `<div class="row xs dim"><span>倒數計時</span><span class="sp"></span><span class="tk-cdn ${cdLevel(selTask.dl - Date.now())}" data-dl="${selTask.dl}">${fmtMsLeft(selTask.dl - Date.now())}</span></div>` : ''}
             </div>
             <div style="margin-bottom:14px">
               <div class="row" style="margin-bottom:6px">
@@ -1164,17 +1226,18 @@
     const sunday = addDays(t, -parseDate(t).getDay());
     const weekDays = Array.from({ length: 7 }, (_, i) => addDays(sunday, i));
     const groups = ['早上', '下午', '晚上', '其他'];
-    const selHabit = DB.habits.find(h => h.id === UI.habitSel) || DB.habits[0] || null;
+    const activeHabits = DB.habits.filter(h => !h.archived);
+    const selHabit = activeHabits.find(h => h.id === UI.habitSel) || activeHabits[0] || null;
 
     const groupsHtml = groups.map(grp => {
-      const items = DB.habits.filter(h => (h.group || '其他') === grp);
+      const items = activeHabits.filter(h => (h.group || '其他') === grp);
       if (!items.length) return '';
       return `
         <div class="tt-group-head"><span>▾</span><span>${grp}</span><span class="num">${items.length}</span></div>
         ${items.map(h => {
           const totalD = habTotalDays(h);
           const streakD = habStreak(h);
-          return `<div class="tt-hab-row${selHabit && selHabit.id === h.id ? ' sel' : ''}" data-act="habitSel" data-id="${h.id}">
+          return `<div class="tt-hab-row${selHabit && selHabit.id === h.id ? ' sel' : ''}" data-act="habitSel" data-id="${h.id}" data-habctx="${h.id}" title="右鍵開啟選單（編輯 / 開始專注 / 存檔 / 刪除）">
             <div class="tt-hab-info">
               <span class="tt-hab-avatar" style="background:${h.color}">${ic(h.icon || 'check', 'ic-sm')}</span>
               <div class="ell">
@@ -1197,45 +1260,32 @@
       `;
     }).join('');
 
-    // Mini 28-day calendar + inline editor for selected habit in right detail panel
-    let detailHtml = '<div class="dim sm" style="padding:40px 10px;text-align:center">左鍵點選左側任一習慣即可編輯或檢視紀錄</div>';
+    // Clean TickTick-style right detail panel (Edit opens dedicated modal matching TickTick screenshots)
+    let detailHtml = '<div class="dim sm" style="padding:40px 10px;text-align:center">點選左側習慣檢視紀錄，右鍵可編輯或刪除</div>';
     if (selHabit) {
       const last28 = Array.from({ length: 28 }, (_, i) => addDays(t, -(27 - i)));
-      const colorOpts = [
-        ['#60a5fa', '天空藍'], ['#34d399', '翠綠'], ['#fb923c', '活力橘'],
-        ['#facc15', '暖陽黃'], ['#a78bfa', '靛紫'], ['#f472b6', '玫瑰粉']
-      ];
+      const remSummary = selHabit.remMode === 'interval'
+        ? `每 ${selHabit.remEveryMin || 30} 分鐘提醒（${selHabit.remStart || '09:00'}–${selHabit.remEnd || '22:00'}）`
+        : selHabit.remMode === 'fixed' && selHabit.remTimes?.length
+          ? `固定提醒 ${selHabit.remTimes.join('、')}`
+          : '未設定提醒';
+      const goalSummary = (selHabit.goalMode === 'amount' || selHabit.goal > 1)
+        ? `每天 ${selHabit.goal} ${esc(selHabit.unit || '次')}（每次 +${selHabit.step || 1}）`
+        : '當天完成打卡';
       detailHtml = `
-        <div class="row" style="margin-bottom:12px">
+        <div class="row" style="margin-bottom:14px">
           <span class="tt-hab-avatar" style="background:${selHabit.color}">${ic(selHabit.icon || 'check', 'ic-sm')}</span>
           <div class="sp ell">
             <div style="font-size:16px;font-weight:800" class="ell">${esc(selHabit.name)}</div>
-            <div class="xs dim">時段：${esc(selHabit.group || '其他')}・目標 ${selHabit.goal}${esc(selHabit.unit || '次')}/天</div>
+            <div class="xs dim">${esc(selHabit.group || '其他')}・${goalSummary}</div>
           </div>
-          <button class="btn-sec" style="height:28px;padding:0 8px;color:var(--bad)" data-act="delHabit" data-id="${selHabit.id}" title="刪除習慣">${ic('trash', 'ic-sm')}</button>
+          <button class="btn-sec" style="height:28px;padding:0 10px;font-size:12px" data-act="editHabit" data-id="${selHabit.id}">編輯</button>
         </div>
 
-        <form id="editHabitForm" data-hid="${selHabit.id}" class="grid" style="gap:8px;padding:12px;border-radius:12px;background:var(--panel-2);margin-bottom:14px">
-          <div class="xs dim" style="font-weight:700">編輯此習慣</div>
-          <label class="field">名稱<input name="name" value="${esc(selHabit.name)}" required></label>
-          <div class="grid g-2" style="gap:8px">
-            <label class="field">時段分組<select name="group">
-              ${groups.map(g => `<option value="${g}" ${(selHabit.group || '其他') === g ? 'selected' : ''}>${g}</option>`).join('')}
-            </select></label>
-            <label class="field">代表色<select name="color">
-              ${colorOpts.map(([hex, lbl]) => `<option value="${hex}" ${selHabit.color === hex ? 'selected' : ''}>${lbl}</option>`).join('')}
-            </select></label>
-          </div>
-          <div class="grid g-2" style="gap:8px">
-            <label class="field">每日目標<input name="goal" type="number" min="1" value="${selHabit.goal || 1}" required></label>
-            <label class="field">單位<input name="unit" value="${esc(selHabit.unit || '')}" placeholder="分鐘 / 頁 / 杯"></label>
-          </div>
-          <div class="row" style="margin-top:2px">
-            <button type="button" class="btn-sec" style="color:var(--bad)" data-act="delHabit" data-id="${selHabit.id}">刪除</button>
-            <span class="sp"></span>
-            <button type="submit" class="btn-pri sm">儲存修改</button>
-          </div>
-        </form>
+        <div class="xs dim" style="padding:9px 11px;border-radius:10px;background:var(--panel-2);margin-bottom:14px">
+          <div>提醒：${esc(remSummary)}</div>
+          <div style="margin-top:4px">開始日期：${esc(selHabit.startDate || t)}・目標天數：${selHabit.targetDays && selHabit.targetDays !== 'forever' ? selHabit.targetDays + ' 天' : '永遠'}</div>
+        </div>
 
         <div class="grid g-2" style="margin-bottom:14px">
           <div style="background:var(--panel-2);padding:10px;border-radius:12px">
@@ -1261,7 +1311,7 @@
       <div class="page-head">
         <div>
           <h1>習慣</h1>
-          <p>左鍵點選任一習慣可於右側直接編輯或刪除，點擊圓點快速打卡</p>
+          <p>對習慣按右鍵可開啟選單（編輯 / 開始專注 / 存檔 / 刪除），點擊圓點快速打卡</p>
         </div>
         <div class="row">
           <div class="seg">
@@ -1311,32 +1361,76 @@
 
     let centerHtml = '';
     if (UI.calMode === 'month') {
-      const dowHeaders = `<div></div>` + ['週日', '週一', '週二', '週三', '週四', '週五', '週六']
-        .map((label, idx) => `<div class="sam-dow${idx === 0 ? ' sun' : idx === 6 ? ' sat' : ''}">${label}</div>`).join('');
-      let gridBody = '';
+      const calColorMap = new Map(G.calendars.map(c => [c.id, c.color || '#60a5fa']));
+      const dowHeaders = `<div class="sam-dow-row"><div></div>` + ['週日', '週一', '週二', '週三', '週四', '週五', '週六']
+        .map((label, idx) => `<div class="sam-dow${idx === 0 ? ' sun' : idx === 6 ? ' sat' : ''}">${label}</div>`).join('') + `</div>`;
+      let weeksHtml = '';
       for (let r = 0; r < rows; r++) {
         const rowStart = addDays(startGrid, r * 7);
-        gridBody += `<div class="sam-wk-num num">${isoWeekNumber(rowStart)}</div>`;
-        for (let c = 0; c < 7; c++) {
-          const ds = addDays(rowStart, c);
-          const evs = getEventsForDate(ds);
-          const dow = parseDate(ds).getDay();
-          const visibleEvs = evs.slice(0, 3);
-          const extra = evs.length - visibleEvs.length;
-          gridBody += `<button class="sam-cell${ds.startsWith(ym) ? '' : ' out'}${ds === t ? ' now' : ''}${ds === sel ? ' sel' : ''}" data-act="calSel" data-id="${ds}">
-            <div class="sam-day-top num"><b class="${dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}">${+ds.slice(8, 10)}</b></div>
-            ${visibleEvs.map(e => {
-              const isSolid = e.multi_day || e.all_day;
-              const cls = isSolid
-                ? `sam-ev-chip solid${e.multi_day && !e.isStart ? ' cont-l' : ''}${e.multi_day && !e.isEnd ? ' cont-r' : ''}`
-                : 'sam-ev-chip single';
-              return `<div class="${cls}" style="--c:${e.color}" title="${esc(e.start)} ${esc(e.title)}">${esc(e.title)}</div>`;
-            }).join('')}
-            ${extra > 0 ? `<div class="xs dim num">+${extra}</div>` : ''}
-          </button>`;
+        const weekDays = Array.from({ length: 7 }, (_, c) => addDays(rowStart, c));
+        const wkStart = weekDays[0], wkEnd = weekDays[6];
+
+        // 1. Collect multi-day & all-day events intersecting this week and assign aligned horizontal lanes
+        const spanRaw = (G.connected ? G.events : [])
+          .filter(ev => {
+            const ed = ev.end_date || ev.date;
+            const isSolid = !!ev.multi_day || ed > ev.date || !!ev.all_day;
+            return isSolid && ev.date <= wkEnd && ed >= wkStart;
+          })
+          .map(ev => {
+            const ed = ev.end_date || ev.date;
+            const sCol = ev.date <= wkStart ? 0 : weekDays.indexOf(ev.date);
+            const eCol = ed >= wkEnd ? 6 : weekDays.indexOf(ed);
+            return {
+              ev,
+              sCol: Math.max(0, sCol),
+              eCol: Math.min(6, eCol < 0 ? 6 : eCol),
+              contL: ev.date < wkStart,
+              contR: ed > wkEnd,
+              color: calColorMap.get(ev.cal_id) || '#60a5fa'
+            };
+          })
+          .sort((a, b) => a.sCol - b.sCol || (b.eCol - b.sCol) - (a.eCol - a.sCol));
+
+        const laneEnds = [];
+        const placedSpans = [];
+        for (const item of spanRaw) {
+          let lane = laneEnds.findIndex(endCol => endCol < item.sCol);
+          if (lane === -1) { lane = laneEnds.length; laneEnds.push(item.eCol); }
+          else laneEnds[lane] = item.eCol;
+          if (lane < 4) placedSpans.push({ ...item, lane });
         }
+
+        const bgCells = weekDays.map((ds, c) => {
+          const dow = parseDate(ds).getDay();
+          return `<button class="sam-day-bg${ds.startsWith(ym) ? '' : ' out'}${ds === t ? ' now' : ''}${ds === sel ? ' sel' : ''}" style="grid-column:${c + 2}" data-act="calSel" data-id="${ds}">
+            <div class="sam-day-top num"><b class="${dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}">${+ds.slice(8, 10)}</b></div>
+          </button>`;
+        }).join('');
+
+        const spanLayer = placedSpans.length ? `<div class="sam-span-layer" style="margin-top:26px">${placedSpans.map(sp => {
+          const cls = `sam-span-bar${sp.contL ? ' cont-l' : ''}${sp.contR ? ' cont-r' : ''}`;
+          return `<div class="${cls}" style="grid-column:${sp.sCol + 1} / ${sp.eCol + 2};grid-row:${sp.lane + 1};--c:${sp.color}" data-act="calSel" data-id="${weekDays[sp.sCol]}" title="${esc(sp.ev.title)}">${esc(sp.ev.title)}</div>`;
+        }).join('')}</div>` : `<div style="grid-column:2/9;grid-row:2;height:26px;pointer-events:none"></div>`;
+
+        const singleCells = weekDays.map((ds, c) => {
+          const singles = getEventsForDate(ds).filter(e => !e.multi_day && !e.all_day);
+          const vis = singles.slice(0, 3);
+          const extra = singles.length - vis.length;
+          return `<div class="sam-single-cell" style="grid-column:${c + 2}">
+            ${vis.map(e => `<div class="sam-ev-chip single" style="--c:${e.color}" data-act="calSel" data-id="${ds}" title="${esc(e.start)} ${esc(e.title)}">${esc(e.title)}</div>`).join('')}
+            ${extra > 0 ? `<div class="xs dim num" style="padding-left:4px">+${extra}</div>` : ''}
+          </div>`;
+        }).join('');
+
+        weeksHtml += `<div class="sam-wk-row">
+          <div class="sam-wk-num num">${isoWeekNumber(rowStart)}</div>
+          ${bgCells}
+          ${spanLayer}
+          ${singleCells}
+        </div>`;
       }
-      centerHtml = `<section class="card" style="padding:14px"><div class="sam-grid-wrap">${dowHeaders}${gridBody}</div></section>`;
+      centerHtml = `<section class="card" style="padding:12px"><div class="sam-month-table">${dowHeaders}${weeksHtml}</div></section>`;
     } else if (UI.calMode === 'week') {
       // Scrollable Hourly Week View (06:00 - 23:00)
       const sun = addDays(sel, -parseDate(sel).getDay());
@@ -1976,7 +2070,7 @@
         <section class="card">
           <div class="card-head"><h2>關於 Focus Island</h2></div>
           <div class="set-row">
-            <div><div style="font-weight:600">Focus Island v0.5.6</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
+            <div><div style="font-weight:600">Focus Island v0.5.7</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
             <button class="btn-sec" data-act="checkUpd">檢查更新</button>
           </div>
           <div class="set-row">
@@ -2013,32 +2107,166 @@
   }
 
   /* ---------- Modals ---------- */
+  let habitModalState = null;
+  function renderHabitModal() {
+    const s = habitModalState;
+    if (!s) return;
+    const card = $('#modalCard');
+    const colorOpts = [
+      ['#60a5fa', '天空藍'], ['#34d399', '翠綠'], ['#fb923c', '活力橘'],
+      ['#facc15', '暖陽黃'], ['#a78bfa', '靛紫'], ['#f472b6', '玫瑰粉']
+    ];
+    card.innerHTML = `
+      <h2 style="font-size:17px;margin-bottom:4px">${s.id ? '編輯習慣' : '添加習慣'}</h2>
+      <form id="habitModalForm" class="grid" style="gap:11px">
+        <div class="row" style="gap:10px">
+          <span class="tt-hab-avatar" id="hmAvatar" style="background:${s.color};width:38px;height:38px;flex:none">${ic('check', 'ic-sm')}</span>
+          <input class="sheet-in" style="height:36px;font-size:14px;font-weight:700" name="name" value="${esc(s.name)}" required placeholder="習慣名稱，例如：喝水 / 吃高血壓藥">
+        </div>
+
+        <div class="tt-hm-row">
+          <span class="tt-hm-lbl">頻率</span>
+          <select class="sheet-in" name="freq">
+            <option value="daily" ${s.freq === 'daily' ? 'selected' : ''}>每天</option>
+            <option value="weekdays" ${s.freq === 'weekdays' ? 'selected' : ''}>平日（週一至週五）</option>
+            <option value="weekly" ${s.freq === 'weekly' ? 'selected' : ''}>每週固定</option>
+          </select>
+        </div>
+
+        <div class="tt-hm-row" style="align-items:start">
+          <span class="tt-hm-lbl" style="padding-top:6px">目標</span>
+          <div class="grid" style="gap:7px">
+            <div class="seg" style="width:max-content">
+              <button type="button" class="${s.goalMode === 'check' ? 'on' : ''}" data-hm="goalMode" data-val="check">當天完成打卡</button>
+              <button type="button" class="${s.goalMode === 'amount' ? 'on' : ''}" data-hm="goalMode" data-val="amount">當天完成一定量</button>
+            </div>
+            ${s.goalMode === 'amount' ? `
+              <div class="grid g-3" style="gap:6px;padding:9px;border-radius:10px;background:var(--panel-2)">
+                <label class="field">每天目標<input name="goal" type="number" min="1" value="${s.goal}" required></label>
+                <label class="field">單位<input name="unit" value="${esc(s.unit)}" placeholder="ML / 頁 / 分"></label>
+                <label class="field">每次記錄<input name="step" type="number" min="1" value="${s.step}" required></label>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="tt-hm-row">
+          <span class="tt-hm-lbl">開始日期</span>
+          <input class="sheet-in" name="startDate" type="date" value="${esc(s.startDate)}">
+        </div>
+
+        <div class="tt-hm-row">
+          <span class="tt-hm-lbl">目標天數</span>
+          <select class="sheet-in" name="targetDays">
+            ${[['forever', '永遠'], ['7', '7 天'], ['21', '21 天'], ['30', '30 天'], ['100', '100 天'], ['365', '365 天']].map(([v, l]) =>
+              `<option value="${v}" ${String(s.targetDays) === v ? 'selected' : ''}>${l}</option>`
+            ).join('')}
+          </select>
+        </div>
+
+        <div class="tt-hm-row">
+          <span class="tt-hm-lbl">分類時段</span>
+          <div class="grid g-2" style="gap:8px">
+            <select class="sheet-in" name="group">
+              ${['早上', '下午', '晚上', '其他'].map(g => `<option value="${g}" ${s.group === g ? 'selected' : ''}>${g}</option>`).join('')}
+            </select>
+            <select class="sheet-in" name="color">
+              ${colorOpts.map(([hex, lbl]) => `<option value="${hex}" ${s.color === hex ? 'selected' : ''}>${lbl}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="tt-hm-row" style="align-items:start">
+          <span class="tt-hm-lbl" style="padding-top:6px">提醒</span>
+          <div class="grid" style="gap:7px">
+            <div class="seg" style="width:max-content">
+              <button type="button" class="${s.remMode === 'none' ? 'on' : ''}" data-hm="remMode" data-val="none">不提醒</button>
+              <button type="button" class="${s.remMode === 'fixed' ? 'on' : ''}" data-hm="remMode" data-val="fixed">固定時間</button>
+              <button type="button" class="${s.remMode === 'interval' ? 'on' : ''}" data-hm="remMode" data-val="interval">定時間隔</button>
+            </div>
+            ${s.remMode === 'fixed' ? `
+              <div style="padding:9px;border-radius:10px;background:var(--panel-2)">
+                <div class="row" style="gap:6px">
+                  <input type="time" id="hmAddTimeIn" class="sheet-in" value="09:00" style="width:120px">
+                  <button type="button" class="btn-sec" style="height:32px" data-hm="addTime">＋ 新增時間</button>
+                </div>
+                <div class="tt-rem-chips">
+                  ${s.remTimes.map((tm, i) => `<span class="tt-rem-chip num">${esc(tm)} <button type="button" style="color:var(--bad)" data-hm="delTime" data-val="${i}">✕</button></span>`).join('') || '<span class="xs dim">尚未加入提醒時間</span>'}
+                </div>
+              </div>
+            ` : s.remMode === 'interval' ? `
+              <div class="grid g-3" style="gap:6px;padding:9px;border-radius:10px;background:var(--panel-2)">
+                <label class="field">每隔（分鐘）<input name="remEveryMin" type="number" min="5" max="480" value="${s.remEveryMin}"></label>
+                <label class="field">開始時段<input name="remStart" type="time" value="${esc(s.remStart)}"></label>
+                <label class="field">結束時段<input name="remEnd" type="time" value="${esc(s.remEnd)}"></label>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+
+        <label class="row xs dim" style="gap:8px;cursor:pointer;margin-top:2px">
+          <input type="checkbox" name="autoLog" ${s.autoLog ? 'checked' : ''}>
+          <span>自動顯示打卡日誌</span>
+        </label>
+
+        <div class="row" style="margin-top:6px">
+          ${s.id ? `<button type="button" class="btn-sec" style="color:var(--bad)" data-act="delHabit" data-id="${s.id}">刪除</button>` : ''}
+          <span class="sp"></span>
+          <button type="button" class="btn-sec" data-act="closeModal">取消</button>
+          <button type="submit" class="btn-pri">保存</button>
+        </div>
+      </form>
+    `;
+  }
+
+  function openHabitModal(habit = null) {
+    habitModalState = habit ? {
+      id: habit.id,
+      name: habit.name || '',
+      freq: habit.freq || 'daily',
+      goalMode: habit.goalMode || ((habit.goal || 1) > 1 ? 'amount' : 'check'),
+      goal: habit.goal || 1,
+      unit: habit.unit || '',
+      step: habit.step || 1,
+      startDate: habit.startDate || todayStr(),
+      targetDays: habit.targetDays || 'forever',
+      group: habit.group || '其他',
+      color: habit.color || '#60a5fa',
+      remMode: habit.remMode || 'none',
+      remTimes: Array.isArray(habit.remTimes) ? [...habit.remTimes] : ['09:00'],
+      remEveryMin: habit.remEveryMin || 30,
+      remStart: habit.remStart || '09:00',
+      remEnd: habit.remEnd || '22:00',
+      autoLog: !!habit.autoLog
+    } : {
+      id: '',
+      name: '',
+      freq: 'daily',
+      goalMode: 'check',
+      goal: 3000,
+      unit: 'ML',
+      step: 300,
+      startDate: todayStr(),
+      targetDays: 'forever',
+      group: '其他',
+      color: '#60a5fa',
+      remMode: 'none',
+      remTimes: ['09:00'],
+      remEveryMin: 30,
+      remStart: '09:00',
+      remEnd: '22:00',
+      autoLog: false
+    };
+    renderHabitModal();
+    $('#modalBackdrop').hidden = false;
+    $('#modalCard input[name="name"]')?.focus();
+  }
+
   function openModal(type) {
     const bd = $('#modalBackdrop'), card = $('#modalCard');
     if (type === 'habit') {
-      card.innerHTML = `
-        <h2 style="font-size:17px">新增習慣</h2>
-        <form id="modalForm" data-mtype="habit" class="grid">
-          <label class="field">習慣名稱<input name="name" required placeholder="例如：英文聽力 20 分鐘"></label>
-          <div class="grid g-2">
-            <label class="field">每日目標數值<input name="goal" type="number" min="1" value="1" required></label>
-            <label class="field">單位（可留空）<input name="unit" placeholder="分鐘 / 頁 / 杯"></label>
-          </div>
-          <div class="grid g-2">
-            <label class="field">時段分組<select name="group">
-              <option value="早上">早上</option><option value="下午">下午</option>
-              <option value="晚上">晚上</option><option value="其他" selected>其他</option>
-            </select></label>
-            <label class="field">代表色<select name="color">
-              <option value="#60a5fa">天空藍</option><option value="#34d399">翠綠</option>
-              <option value="#fb923c">活力橘</option><option value="#facc15">暖陽黃</option>
-              <option value="#a78bfa">靛紫</option><option value="#f472b6">玫瑰粉</option>
-            </select></label>
-          </div>
-          <label class="field">每次點擊增加<input name="step" type="number" min="1" value="1"></label>
-          <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">建立習慣</button></div>
-        </form>
-      `;
+      openHabitModal(null);
+      return;
     } else if (type === 'expense') {
       card.innerHTML = `
         <h2 style="font-size:17px">記一筆花費</h2>
@@ -2132,18 +2360,76 @@
     updateTopStatus();
     const views = { today: viewToday, focus: viewFocus, tasks: viewTasks, habits: viewHabits, cal: viewCal, notes: viewNotes, projects: viewProjects, money: viewMoney, life: viewLife, settings: viewSettings };
     $('#viewport').innerHTML = (views[UI.view] || viewToday)();
+    startTaskCd();
+  }
+
+  function syncHabitModalDraft() {
+    const f = $('#habitModalForm');
+    if (!f || !habitModalState) return;
+    const fd = new FormData(f);
+    habitModalState.name = String(fd.get('name') ?? habitModalState.name);
+    habitModalState.freq = String(fd.get('freq') ?? habitModalState.freq);
+    if (fd.has('goal')) habitModalState.goal = Math.max(1, +fd.get('goal') || 1);
+    if (fd.has('unit')) habitModalState.unit = String(fd.get('unit') || '');
+    if (fd.has('step')) habitModalState.step = Math.max(1, +fd.get('step') || 1);
+    habitModalState.startDate = String(fd.get('startDate') ?? habitModalState.startDate);
+    habitModalState.targetDays = String(fd.get('targetDays') ?? habitModalState.targetDays);
+    habitModalState.group = String(fd.get('group') ?? habitModalState.group);
+    habitModalState.color = String(fd.get('color') ?? habitModalState.color);
+    if (fd.has('remEveryMin')) habitModalState.remEveryMin = Math.max(5, parseInt(fd.get('remEveryMin'), 10) || 30);
+    if (fd.has('remStart')) habitModalState.remStart = String(fd.get('remStart') || '09:00');
+    if (fd.has('remEnd')) habitModalState.remEnd = String(fd.get('remEnd') || '22:00');
+    habitModalState.autoLog = f.querySelector('input[name="autoLog"]')?.checked || false;
   }
 
   /* ---------- Event Delegation ---------- */
   document.addEventListener('click', async e => {
+    const ctx = $('#habCtxMenu');
+    if (ctx && !ctx.hidden && !e.target.closest('#habCtxMenu')) ctx.hidden = true;
+
+    const hmBtn = e.target.closest('[data-hm]');
+    if (hmBtn && habitModalState) {
+      syncHabitModalDraft();
+      const k = hmBtn.dataset.hm, v = hmBtn.dataset.val;
+      if (k === 'goalMode') habitModalState.goalMode = v;
+      else if (k === 'remMode') habitModalState.remMode = v;
+      else if (k === 'addTime') {
+        const tm = $('#hmAddTimeIn')?.value || '09:00';
+        if (tm && !habitModalState.remTimes.includes(tm)) {
+          habitModalState.remTimes.push(tm);
+          habitModalState.remTimes.sort();
+        }
+      } else if (k === 'delTime') {
+        habitModalState.remTimes.splice(parseInt(v, 10), 1);
+      }
+      renderHabitModal();
+      return;
+    }
+
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act, id = el.dataset.id;
+    if (ctx) ctx.hidden = true;
 
     switch (act) {
       case 'view': UI.view = id; $('#viewport').scrollTop = 0; render(); break;
       case 'day': UI.day = id; render(); break;
       case 'accent': DB.accent = id; saveDB(); applyTheme(); break;
+      case 'editHabit': {
+        const h = DB.habits.find(x => x.id === id);
+        if (h) openHabitModal(h);
+        break;
+      }
+      case 'archiveHabit': {
+        const h = DB.habits.find(x => x.id === id);
+        if (h) {
+          h.archived = true;
+          saveDB();
+          showToast(`已存檔習慣「${h.name}」`, () => { h.archived = false; saveDB(); });
+          render();
+        }
+        break;
+      }
       case 'pomo': togglePomo(); break;
       case 'focusTask': togglePomo(id, 'task'); showToast(`開始專注待辦：${id}`); break;
       case 'focusCal': togglePomo(id, 'cal'); showToast(`開始專注行程：${id}`); break;
@@ -2382,6 +2668,7 @@
       case 'delHabit': {
         DB.habits = DB.habits.filter(x => x.id !== id);
         saveDB();
+        closeModal();
         showToast('已刪除習慣');
         render();
         break;
@@ -2683,6 +2970,48 @@
   });
 
   document.addEventListener('submit', async e => {
+    if (e.target.id === 'habitModalForm' && habitModalState) {
+      e.preventDefault();
+      syncHabitModalDraft();
+      const s = habitModalState;
+      const name = (s.name || '').trim();
+      if (!name) return;
+      const payload = {
+        name,
+        freq: s.freq || 'daily',
+        goalMode: s.goalMode || 'check',
+        goal: s.goalMode === 'amount' ? Math.max(1, s.goal || 1) : 1,
+        unit: s.goalMode === 'amount' ? (s.unit || '').trim() : '',
+        step: s.goalMode === 'amount' ? Math.max(1, s.step || 1) : 1,
+        startDate: s.startDate || todayStr(),
+        targetDays: s.targetDays || 'forever',
+        group: s.group || '其他',
+        color: s.color || '#60a5fa',
+        icon: 'check',
+        remMode: s.remMode || 'none',
+        remTimes: s.remMode === 'fixed' ? [...s.remTimes] : [],
+        remEveryMin: s.remMode === 'interval' ? Math.max(5, s.remEveryMin || 30) : 30,
+        remStart: s.remStart || '09:00',
+        remEnd: s.remEnd || '22:00',
+        autoLog: !!s.autoLog,
+        archived: false
+      };
+      if (s.id) {
+        const h = DB.habits.find(x => x.id === s.id);
+        if (h) Object.assign(h, payload);
+        showToast(`已更新習慣「${name}」`);
+      } else {
+        const nh = { id: uid(), ...payload };
+        DB.habits.push(nh);
+        UI.habitSel = nh.id;
+        showToast(`已新增習慣「${name}」`);
+      }
+      saveDB();
+      closeModal();
+      render();
+      return;
+    }
+
     if (e.target.id === 'editHabitForm') {
       e.preventDefault();
       const hid = e.target.dataset.hid;
@@ -3029,6 +3358,141 @@
       closeModal();
     }
   });
+
+  /* ---------- TickTick Habit Right-Click Context Menu ---------- */
+  document.addEventListener('contextmenu', e => {
+    const row = e.target.closest('[data-habctx]');
+    if (!row) return;
+    e.preventDefault();
+    const hid = row.dataset.habctx;
+    const h = DB.habits.find(x => x.id === hid);
+    const menu = $('#habCtxMenu');
+    if (!h || !menu) return;
+    menu.innerHTML = `
+      <button class="ctx-item" data-act="editHabit" data-id="${h.id}">編輯</button>
+      <button class="ctx-item" data-act="focusTask" data-id="${esc(h.name)}">開始專注</button>
+      <button class="ctx-item" data-act="archiveHabit" data-id="${h.id}">存檔</button>
+      <button class="ctx-item danger" data-act="delHabit" data-id="${h.id}">刪除</button>
+    `;
+    menu.hidden = false;
+    const x = Math.min(e.clientX, window.innerWidth - 170);
+    const y = Math.min(e.clientY, window.innerHeight - 160);
+    menu.style.left = `${Math.max(8, x)}px`;
+    menu.style.top = `${Math.max(8, y)}px`;
+  });
+
+  /* ---------- Dashboard Top-Center Dynamic Island Notification Banner ---------- */
+  let dashNotifs = [];
+  let dashSnzOpen = false;
+  function computeDashSnoozeMs(opt) {
+    const now = new Date();
+    if (opt.endsWith('m')) return parseInt(opt, 10) * 60e3;
+    if (opt.endsWith('h')) return parseInt(opt, 10) * 3600e3;
+    if (opt === 'afternoon') {
+      const t = new Date(now);
+      t.setHours(14, 0, 0, 0);
+      if (t.getTime() <= now.getTime() + 60e3) t.setDate(t.getDate() + 1);
+      return t.getTime() - now.getTime();
+    }
+    if (opt === 'tomorrow') {
+      const t = new Date(now);
+      t.setDate(t.getDate() + 1);
+      t.setHours(9, 0, 0, 0);
+      return t.getTime() - now.getTime();
+    }
+    return 10 * 60e3;
+  }
+  function renderDashNotify() {
+    const box = $('#dashNotify');
+    if (!box) return;
+    if (!dashNotifs.length) { box.hidden = true; return; }
+    const n = dashNotifs[0];
+    const kindMap = { cal: '行程提醒', task: '待辦提醒', habit: '習慣提醒', pomo: '番茄鐘' };
+    const showDone = !!(n.task_id || n.kind === 'task' || n.kind === 'habit');
+    box.hidden = false;
+    box.innerHTML = `
+      <div class="dn-top">
+        <span class="dn-dot"></span>
+        <span class="dn-kind">${esc(kindMap[n.kind] || '通知提醒')}${n.time_label ? ' · ' + esc(n.time_label) : ''}</span>
+        ${dashNotifs.length > 1 ? `<span class="xs dim" style="margin-left:auto">1 / ${dashNotifs.length}</span>` : ''}
+      </div>
+      <div class="dn-title">${esc(n.title)}</div>
+      ${n.body ? `<div class="dn-body">${esc(n.body)}</div>` : ''}
+      <div class="dn-acts">
+        ${showDone ? `<button class="btn-pri sm" data-dn="done">${n.kind === 'habit' ? '完成打卡' : '標記完成'}</button>` : `<button class="btn-pri sm" data-dn="dismiss">知道了</button>`}
+        <button class="btn-sec" style="height:30px" data-dn="snzToggle">稍後提醒 ${dashSnzOpen ? '▴' : '▾'}</button>
+        ${showDone ? `<button class="btn-sec" style="height:30px;margin-left:auto" data-dn="dismiss">關閉</button>` : ''}
+      </div>
+      ${dashSnzOpen ? `
+        <div class="dn-snz-grid">
+          <button class="dn-snz-opt" data-dn="snz" data-opt="5m">5 分鐘後</button>
+          <button class="dn-snz-opt" data-dn="snz" data-opt="15m">15 分鐘後</button>
+          <button class="dn-snz-opt" data-dn="snz" data-opt="30m">30 分鐘後</button>
+          <button class="dn-snz-opt" data-dn="snz" data-opt="1h">1 小時後</button>
+          <button class="dn-snz-opt" data-dn="snz" data-opt="3h">3 小時後</button>
+          <button class="dn-snz-opt" data-dn="snz" data-opt="afternoon">今天下午</button>
+          <button class="dn-snz-opt" data-dn="snz" data-opt="tomorrow">明天早上</button>
+        </div>
+      ` : ''}
+    `;
+  }
+  $('#dashNotify')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-dn]');
+    if (!btn || !dashNotifs.length) return;
+    const act = btn.dataset.dn, cur = dashNotifs[0];
+    if (act === 'snzToggle') { dashSnzOpen = !dashSnzOpen; renderDashNotify(); return; }
+    if (act === 'snz') {
+      const ms = computeDashSnoozeMs(btn.dataset.opt || '10m');
+      const copy = Object.assign({}, cur, { id: uid() });
+      dashNotifs.shift();
+      dashSnzOpen = false;
+      renderDashNotify();
+      setTimeout(() => invoke('show_notification', { payload: copy }).catch(() => {}), ms);
+      return;
+    }
+    if (act === 'done') {
+      if (cur.kind === 'habit' && cur.task_id) {
+        const h = DB.habits.find(x => x.id === cur.task_id);
+        if (h) {
+          const d = todayStr();
+          DB.habitLogs[d] = DB.habitLogs[d] || {};
+          DB.habitLogs[d][h.id] = Math.min(h.goal || 1, (DB.habitLogs[d][h.id] || 0) + (h.step || 1));
+          saveDB();
+          render();
+        }
+      } else if (cur.task_id) {
+        if (G.connected) {
+          const t = G.tasks.find(x => x.id === cur.task_id);
+          if (t) {
+            t.done = true;
+            invoke('google_toggle_task', { listId: cur.list_id || t.list_id, taskId: t.id, done: true }).catch(() => {});
+            render();
+          }
+        } else {
+          const t = localTodos.find(x => x.id === cur.task_id);
+          if (t) { t.done = true; saveLocalTodos(); render(); }
+        }
+      }
+      dashNotifs.shift();
+      dashSnzOpen = false;
+      renderDashNotify();
+      return;
+    }
+    if (act === 'dismiss') {
+      dashNotifs.shift();
+      dashSnzOpen = false;
+      renderDashNotify();
+    }
+  });
+
+  listen('dash-notify', ev => {
+    const p = ev.payload;
+    if (p && p.title && !dashNotifs.some(x => x.id === p.id)) {
+      dashNotifs.push(p);
+      renderDashNotify();
+    }
+  });
+  listen('island-notify-clear', () => { dashNotifs = []; dashSnzOpen = false; renderDashNotify(); });
 
   listen('sticky-updated', () => {
     stickies = loadStickies();

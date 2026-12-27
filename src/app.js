@@ -905,7 +905,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.5.6</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.5.7</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -930,18 +930,90 @@ function pickMonitor(cursor) {
   return monitors.find(m => m.is_primary) || monitors[0];
 }
 
+let islandNotifs = [];
+let islandSnzOpen = false;
+const ISLAND_ACCENTS = { indigo: '#7c6df7', orange: '#f97316', emerald: '#10b981', rose: '#f43f5e', amber: '#eab308' };
+function getDashAccentHex() {
+  const db = jget('fi_dash_v2', {});
+  return ISLAND_ACCENTS[db.accent] || '#7c6df7';
+}
+function computeSnoozeMs(opt) {
+  const now = new Date();
+  if (opt.endsWith('m')) return parseInt(opt, 10) * 60e3;
+  if (opt.endsWith('h')) return parseInt(opt, 10) * 3600e3;
+  if (opt === 'afternoon') {
+    const t = new Date(now);
+    t.setHours(14, 0, 0, 0);
+    if (t.getTime() <= now.getTime() + 60e3) t.setDate(t.getDate() + 1);
+    return t.getTime() - now.getTime();
+  }
+  if (opt === 'tomorrow') {
+    const t = new Date(now);
+    t.setDate(t.getDate() + 1);
+    t.setHours(9, 0, 0, 0);
+    return t.getTime() - now.getTime();
+  }
+  return 10 * 60e3;
+}
+function pushIslandNotif(payload) {
+  if (!payload || !payload.title) return;
+  if (islandNotifs.some(x => x.id === payload.id)) return;
+  islandNotifs.push(payload);
+  isMini = false;
+  isOpen = false;
+  lastActiveAt = Date.now();
+  render();
+  fitBounds(true);
+}
+function renderIslandNotify() {
+  const box = $('isNotify');
+  if (!box || !islandNotifs.length) return;
+  const n = islandNotifs[0];
+  const acc = getDashAccentHex();
+  box.style.setProperty('--isn-accent', acc);
+  const kindMap = { cal: '行程提醒', task: '待辦提醒', habit: '習慣提醒', pomo: '番茄鐘' };
+  const kindLbl = kindMap[n.kind] || '通知提醒';
+  const showDone = !!(n.task_id || n.kind === 'task' || n.kind === 'habit');
+  box.innerHTML = `
+    <div class="isn-top">
+      <span class="isn-dot"></span>
+      <span class="isn-kind">${esc(kindLbl)}${n.time_label ? ' · ' + esc(n.time_label) : ''}</span>
+      ${islandNotifs.length > 1 ? `<span class="isn-cnt">1 / ${islandNotifs.length}</span>` : ''}
+    </div>
+    <div class="isn-title">${esc(n.title)}</div>
+    ${n.body ? `<div class="isn-body">${esc(n.body)}</div>` : ''}
+    <div class="isn-acts">
+      ${showDone ? `<button class="isn-btn pri" data-isn="done">${n.kind === 'habit' ? '完成打卡' : '標記完成'}</button>` : `<button class="isn-btn pri" data-isn="dismiss">知道了</button>`}
+      <button class="isn-btn" data-isn="snzToggle">稍後提醒 ${islandSnzOpen ? '▴' : '▾'}</button>
+      ${showDone ? `<button class="isn-btn" style="margin-left:auto" data-isn="dismiss">關閉</button>` : ''}
+    </div>
+    ${islandSnzOpen ? `
+      <div class="isn-snooze-grid">
+        <button class="isn-snz-opt" data-isn="snz" data-opt="5m">5 分鐘後</button>
+        <button class="isn-snz-opt" data-isn="snz" data-opt="15m">15 分鐘後</button>
+        <button class="isn-snz-opt" data-isn="snz" data-opt="30m">30 分鐘後</button>
+        <button class="isn-snz-opt" data-isn="snz" data-opt="1h">1 小時後</button>
+        <button class="isn-snz-opt" data-isn="snz" data-opt="3h">3 小時後</button>
+        <button class="isn-snz-opt" data-isn="snz" data-opt="afternoon">今天下午</button>
+        <button class="isn-snz-opt" data-isn="snz" data-opt="tomorrow">明天早上</button>
+      </div>
+    ` : ''}
+  `;
+}
+
 async function fitBounds(force = false, cursor = null) {
   if (isSetting || dashboardOpen) return;
   if (!monitors.length) monitors = (await invoke('get_monitors')) || [];
   const m = pickMonitor(cursor);
   if (!m) return;
-  const miniActive = !isOpen && isMini;
-  const el = isOpen ? $('isCard') : miniActive ? $('isMiniBar') : $('isPill');
+  const notifyActive = islandNotifs.length > 0;
+  const miniActive = !notifyActive && !isOpen && isMini;
+  const el = notifyActive ? $('isNotify') : isOpen ? $('isCard') : miniActive ? $('isMiniBar') : $('isPill');
   const z = ({ '100': 1, '115': 1.15, '130': 1.3 }[SET.size] || 1);
-  const earPadX = !miniActive && SET.style === 'classic' ? 36 : 0;
+  const earPadX = !miniActive && !notifyActive && SET.style === 'classic' ? 36 : 0;
   const padY = !miniActive && SET.style === 'floating' ? 8 : 0;
-  const rawW = el.offsetWidth || (miniActive ? 116 : isOpen ? 420 : 180);
-  const rawH = el.offsetHeight || (miniActive ? 6 : isOpen ? 224 : 34);
+  const rawW = el.offsetWidth || (notifyActive ? 410 : miniActive ? 116 : isOpen ? 420 : 180);
+  const rawH = el.offsetHeight || (notifyActive ? 120 : miniActive ? 6 : isOpen ? 224 : 34);
   const w = Math.ceil((rawW + earPadX) * z);
   const h = Math.ceil((rawH + padY) * z);
   const b = { x: Math.round(m.x + (m.width - w) / 2), y: Math.round(m.y), width: w, height: h };
@@ -966,7 +1038,7 @@ const isTyping = () => {
 };
 
 async function tickHover() {
-  if (isSetting || hiddenByFullscreen || dashboardOpen) return;
+  if (isSetting || hiddenByFullscreen || dashboardOpen || islandNotifs.length > 0) return;
   const c = await invoke('get_cursor_pos');
   if (!c || !curBounds) return;
   const r = curBounds;
@@ -1008,13 +1080,16 @@ async function tickFullscreen() {
 
 function render() {
   if (isSetting || dashboardOpen) return;
-  const miniActive = !isOpen && isMini;
+  const notifyActive = islandNotifs.length > 0;
+  const miniActive = !notifyActive && !isOpen && isMini;
   const root = $('island');
-  root.classList.toggle('open', isOpen);
+  root.classList.toggle('notifying', notifyActive);
+  root.classList.toggle('open', !notifyActive && isOpen);
   root.classList.toggle('mini', miniActive);
-  if (miniActive) renderMiniBar();
+  if (notifyActive) renderIslandNotify();
+  else if (miniActive) renderMiniBar();
   else renderPill();
-  if (isOpen) renderCard();
+  if (!notifyActive && isOpen) renderCard();
   fitBounds(false);
 }
 
@@ -1365,7 +1440,132 @@ document.addEventListener('keydown', e => {
   }
 });
 
+/* ---------- 動態島通知按鈕 & 習慣提醒排程 ---------- */
+$('isNotify')?.addEventListener('click', e => {
+  const btn = e.target.closest('[data-isn]');
+  if (!btn || !islandNotifs.length) return;
+  const act = btn.dataset.isn;
+  const cur = islandNotifs[0];
+  if (act === 'snzToggle') {
+    islandSnzOpen = !islandSnzOpen;
+    renderIslandNotify();
+    fitBounds(true);
+    return;
+  }
+  if (act === 'snz') {
+    const opt = btn.dataset.opt || '10m';
+    const ms = computeSnoozeMs(opt);
+    const copy = Object.assign({}, cur, { id: uid() });
+    islandNotifs.shift();
+    islandSnzOpen = false;
+    render();
+    fitBounds(true);
+    setTimeout(() => {
+      invoke('show_notification', { payload: copy }).catch(() => pushIslandNotif(copy));
+    }, ms);
+    return;
+  }
+  if (act === 'done') {
+    if (cur.kind === 'habit' && cur.task_id) {
+      const db = jget('fi_dash_v2', null);
+      if (db && Array.isArray(db.habits)) {
+        const h = db.habits.find(x => x.id === cur.task_id);
+        if (h) {
+          const d = todayStr();
+          db.habitLogs = db.habitLogs || {};
+          db.habitLogs[d] = db.habitLogs[d] || {};
+          db.habitLogs[d][h.id] = Math.min(h.goal || 1, (db.habitLogs[d][h.id] || 0) + (h.step || 1));
+          jset('fi_dash_v2', db);
+        }
+      }
+    } else if (cur.task_id) {
+      if (G.connected) {
+        const t = G.tasks.find(x => x.id === cur.task_id);
+        if (t) {
+          t.done = true;
+          t.completed_at = new Date().toISOString();
+          invoke('google_toggle_task', { listId: cur.list_id || t.list_id, taskId: t.id, done: true }).catch(() => {});
+        }
+      } else {
+        const t = localTodos.find(x => x.id === cur.task_id);
+        if (t) { t.done = true; t.doneAt = Date.now(); saveLocalTodos(); }
+      }
+    }
+    islandNotifs.shift();
+    islandSnzOpen = false;
+    render();
+    fitBounds(true);
+    return;
+  }
+  if (act === 'dismiss') {
+    islandNotifs.shift();
+    islandSnzOpen = false;
+    render();
+    fitBounds(true);
+  }
+});
+
+let lastHabitRemCheck = 0;
+function checkHabitReminders() {
+  const nowMs = Date.now();
+  if (nowMs - lastHabitRemCheck < 15000) return;
+  lastHabitRemCheck = nowMs;
+  const db = jget('fi_dash_v2', null);
+  if (!db || !Array.isArray(db.habits)) return;
+  const d = todayStr();
+  const now = new Date();
+  const curMin = now.getHours() * 60 + now.getMinutes();
+  const hhmm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const sent = jget('fi_hab_rem_sent', {});
+  let dirty = false;
+
+  for (const h of db.habits) {
+    if (h.archived || !h.remMode || h.remMode === 'none') continue;
+    const curVal = (db.habitLogs?.[d]?.[h.id]) || 0;
+    if (curVal >= (h.goal || 1)) continue;
+
+    if (h.remMode === 'fixed' && Array.isArray(h.remTimes)) {
+      for (const tm of h.remTimes) {
+        if (tm === hhmm) {
+          const key = `${d}|${h.id}|fix|${tm}`;
+          if (!sent[key]) {
+            sent[key] = nowMs;
+            dirty = true;
+            sysNotify(`習慣提醒：${h.name}`, `目前進度 ${curVal}/${h.goal || 1}${h.unit || ''}`, { kind: 'habit', taskId: h.id, timeLabel: tm });
+          }
+        }
+      }
+    } else if (h.remMode === 'interval') {
+      const every = Math.max(5, parseInt(h.remEveryMin, 10) || 30);
+      const parseHm = s => {
+        const [H, M] = String(s || '09:00').split(':').map(Number);
+        return (Number.isFinite(H) ? H : 9) * 60 + (Number.isFinite(M) ? M : 0);
+      };
+      const stM = parseHm(h.remStart || '09:00');
+      const enM = parseHm(h.remEnd || '22:00');
+      if (curMin >= stM && curMin <= enM) {
+        const slot = Math.floor((curMin - stM) / every);
+        const key = `${d}|${h.id}|int|${slot}`;
+        if (!sent[key]) {
+          sent[key] = nowMs;
+          dirty = true;
+          sysNotify(`習慣定時提醒：${h.name}`, `每 ${every} 分鐘提醒・目前 ${curVal}/${h.goal || 1}${h.unit || ''}`, { kind: 'habit', taskId: h.id, timeLabel: hhmm });
+        }
+      }
+    }
+  }
+  if (dirty) {
+    // Prune older days
+    for (const k of Object.keys(sent)) {
+      if (!k.startsWith(d + '|')) delete sent[k];
+    }
+    jset('fi_hab_rem_sent', sent);
+  }
+}
+
 /* ---------- 系統列 & 全域快捷鍵事件 ---------- */
+listen('island-notify', ev => pushIslandNotif(ev.payload));
+listen('island-notify-clear', () => { islandNotifs = []; islandSnzOpen = false; render(); fitBounds(true); });
 listen('tray-pomo-toggle', () => pStartPause());
 listen('shortcut-pomo-toggle', () => pStartPause());
 listen('tray-island-toggle', () => { if (isSetting) closeSettings(); else setOpen(!isOpen); });
@@ -1420,6 +1620,7 @@ setInterval(() => {
   if (lastDone && Date.now() >= lastDone.until) lastDone = null;
   checkEventReminders();
   checkTaskReminders();
+  checkHabitReminders();
   checkAutoMinimize();
   render();
 }, 1000);

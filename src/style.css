@@ -537,6 +537,111 @@ html, body {
 .gem-form { display: flex; gap: 5px; }
 .gem-form .is-in { margin-top: 0; flex: 1; }
 
+/* ---------- Dynamic Island Integrated Notification Banner ---------- */
+.is-notify {
+  display: none;
+  position: relative;
+  width: 410px;
+  padding: 13px 16px 12px;
+  box-sizing: border-box;
+  background: var(--notch-bg);
+  color: #f5f5f7;
+  border-radius: 0 0 22px 22px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .55);
+}
+.is-float .is-notify {
+  border-radius: 20px;
+}
+#island.notifying .is-notify { display: block; }
+#island.notifying .is-pill,
+#island.notifying .is-mini-bar,
+#island.notifying .is-card { display: none !important; }
+
+.isn-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.isn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--isn-accent, #7c6df7);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--isn-accent, #7c6df7) 25%, transparent);
+  flex: none;
+}
+.isn-kind {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--isn-accent, #7c6df7);
+  letter-spacing: 0.03em;
+}
+.isn-cnt {
+  margin-left: auto;
+  font-size: 11px;
+  color: #a1a1aa;
+}
+.isn-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.35;
+}
+.isn-body {
+  font-size: 12px;
+  color: #a1a1aa;
+  margin-top: 3px;
+  line-height: 1.45;
+}
+.isn-acts {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 11px;
+}
+.isn-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(255, 255, 255, .07);
+  color: #f5f5f7;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.isn-btn:hover { background: rgba(255, 255, 255, .14); }
+.isn-btn.pri {
+  background: var(--isn-accent, #7c6df7);
+  border-color: transparent;
+  color: #ffffff;
+}
+.isn-btn.pri:hover { filter: brightness(1.1); }
+.isn-snooze-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, .1);
+}
+.isn-snz-opt {
+  height: 27px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(255, 255, 255, .05);
+  color: #e4e4e7;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.isn-snz-opt:hover {
+  background: var(--isn-accent, #7c6df7);
+  border-color: transparent;
+  color: #fff;
+}
+
 
 
 

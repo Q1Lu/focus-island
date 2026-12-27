@@ -82,51 +82,31 @@ struct NotificationPayload {
 #[tauri::command]
 fn show_notification(app: AppHandle, payload: NotificationPayload) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("notify") {
-        let w = 368.0_f64;
-        let h = 182.0_f64;
-        if let Ok(Some(m)) = win.primary_monitor() {
-            let sf = m.scale_factor();
-            let mx = m.position().x as f64 / sf;
-            let my = m.position().y as f64 / sf;
-            let mw = m.size().width as f64 / sf;
-            let mh = m.size().height as f64 / sf;
-            let x = mx + mw - w - 16.0;
-            let y = my + mh - h - 58.0;
-            let _ = win.set_size(LogicalSize::new(w, h));
-            let _ = win.set_position(LogicalPosition::new(x, y));
-        }
-        win.show().map_err(|e| e.to_string())?;
-        let _ = win.set_always_on_top(true);
+        let _ = win.hide();
     }
-    let _ = app.emit("notify-push", payload);
+    if DASHBOARD_OPEN.load(Ordering::SeqCst) {
+        let _ = app.emit("dash-notify", payload);
+    } else {
+        if let Some(main_win) = app.get_webview_window("main") {
+            let _ = main_win.show();
+            let _ = main_win.set_always_on_top(true);
+        }
+        let _ = app.emit("island-notify", payload);
+    }
     Ok(())
 }
 
 #[tauri::command]
-fn resize_notification(app: AppHandle, height: f64) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("notify") {
-        let w = 368.0_f64;
-        let h = height.clamp(160.0, 460.0);
-        if let Ok(Some(m)) = win.primary_monitor() {
-            let sf = m.scale_factor();
-            let mx = m.position().x as f64 / sf;
-            let my = m.position().y as f64 / sf;
-            let mw = m.size().width as f64 / sf;
-            let mh = m.size().height as f64 / sf;
-            let x = mx + mw - w - 16.0;
-            let y = my + mh - h - 58.0;
-            let _ = win.set_size(LogicalSize::new(w, h));
-            let _ = win.set_position(LogicalPosition::new(x, y));
-        }
-    }
+fn resize_notification(_app: AppHandle, _height: f64) -> Result<(), String> {
     Ok(())
 }
 
 #[tauri::command]
 fn hide_notification(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("notify") {
-        win.hide().map_err(|e| e.to_string())?;
+        let _ = win.hide();
     }
+    let _ = app.emit("island-notify-clear", ());
     Ok(())
 }
 

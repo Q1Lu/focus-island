@@ -1517,6 +1517,204 @@ ul { list-style: none; }
   letter-spacing: -0.03em;
 }
 
+/* ---------- Dashboard Top-Center Dynamic Island Notification Banner ---------- */
+.dash-island-notify {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 420px;
+  max-width: calc(100vw - 24px);
+  background: #101014;
+  color: #f5f5f7;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 20px;
+  padding: 13px 16px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .55);
+  z-index: 950;
+}
+.dash-island-notify[hidden] { display: none; }
+.dn-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.dn-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.dn-kind { font-size: 11px; font-weight: 700; color: var(--accent); }
+.dn-title { font-size: 14.5px; font-weight: 700; color: #fff; }
+.dn-body { font-size: 12px; color: #a1a1aa; margin-top: 3px; }
+.dn-acts { display: flex; align-items: center; gap: 7px; margin-top: 11px; }
+.dn-snz-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px;
+  margin-top: 9px; padding-top: 9px; border-top: 1px solid rgba(255, 255, 255, .1);
+}
+.dn-snz-opt {
+  height: 27px; border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(255, 255, 255, .05);
+  color: #e4e4e7; font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.dn-snz-opt:hover { background: var(--accent); border-color: transparent; color: #fff; }
+
+/* ---------- TickTick Habit Context Menu & Modal Rows ---------- */
+.ctx-menu {
+  position: fixed;
+  min-width: 156px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .42);
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ctx-menu[hidden] { display: none; }
+.ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.ctx-item:hover { background: var(--hover); }
+.ctx-item.danger { color: var(--bad); }
+
+.tt-hm-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.tt-hm-lbl { font-size: 12.5px; font-weight: 600; color: var(--ink-dim); }
+.tt-rem-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tt-rem-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 999px;
+  background: var(--panel-2); border: 1px solid var(--line);
+  font-size: 12px; font-weight: 600;
+}
+
+/* ---------- 3-Decimal Live Countdown in Dashboard Tasks ---------- */
+.tk-cdn {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  flex: none;
+}
+.tk-cdn.ok { background: rgba(52, 211, 153, .14); color: #34d399; }
+.tk-cdn.soon { background: rgba(250, 204, 21, .16); color: #facc15; }
+.tk-cdn.urgent { background: rgba(251, 146, 60, .18); color: #fb923c; }
+.tk-cdn.over { background: rgba(248, 113, 113, .18); color: #f87171; }
+
+/* ---------- Samsung Calendar Continuous Multi-Day Week Rows ---------- */
+.sam-month-table {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--panel-2);
+}
+.sam-dow-row {
+  display: grid;
+  grid-template-columns: 28px repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.sam-wk-row {
+  display: grid;
+  grid-template-columns: 28px repeat(7, minmax(0, 1fr));
+  position: relative;
+  min-height: 112px;
+  border-bottom: 1px solid var(--line);
+}
+.sam-wk-row:last-child { border-bottom: none; }
+.sam-wk-row .sam-wk-num {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  border-right: 1px solid var(--line);
+  padding-top: 8px;
+  background: var(--panel);
+}
+.sam-day-bg {
+  grid-row: 1 / span 3;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  cursor: pointer;
+  padding: 5px 6px 0;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.sam-day-bg:last-of-type { border-right: none; }
+.sam-day-bg:hover { background: var(--hover); }
+.sam-day-bg.out { opacity: .42; }
+.sam-day-bg.sel { box-shadow: inset 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.sam-day-bg.now .sam-day-top b {
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: 6px;
+  padding: 0 6px;
+  line-height: 18px;
+}
+/* Multi-day / All-day continuous span lanes (ZERO horizontal breaks!) */
+.sam-span-layer {
+  grid-column: 2 / 9;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  column-gap: 0;
+  row-gap: 3px;
+  padding: 2px 0 3px;
+  pointer-events: none;
+  z-index: 2;
+}
+.sam-span-bar {
+  height: 19px;
+  line-height: 19px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+  background: color-mix(in srgb, var(--c, var(--accent)) 84%, #000);
+  padding: 0 7px;
+  margin: 0 2px;
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.sam-span-bar.cont-l { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.sam-span-bar.cont-r { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+
+/* Single-day timed events row underneath the multi-day span lanes */
+.sam-single-cell {
+  grid-row: 3;
+  padding: 2px 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.sam-single-cell .sam-ev-chip { pointer-events: auto; cursor: pointer; }
+
 @media (max-width: 1180px) {
   .nap-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nap-body, .nap-row-3, .nap-row-mid, .nap-row-bot { grid-template-columns: minmax(0, 1fr); }
