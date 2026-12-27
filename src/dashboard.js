@@ -56,7 +56,8 @@
     tasks: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 10l2.5 2.5L16 7.5M8 15h8"/>',
     notes: '<path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9l-6-6z"/><path d="M15 3v6h6"/>',
     pin: '<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
-    bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'
+    bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'
   };
   const ic = (n, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
@@ -98,11 +99,16 @@
 
   const DEFAULT_BUDGETS = {
     餐飲: { limit: 7500, color: '#fb923c' },
+    飲料咖啡: { limit: 1500, color: '#facc15' },
     交通: { limit: 1800, color: '#38bdf8' },
+    日用品: { limit: 2000, color: '#2dd4bf' },
     購物: { limit: 4000, color: '#a78bfa' },
     娛樂: { limit: 2500, color: '#f472b6' },
-    學習: { limit: 2200, color: '#34d399' }
+    學習: { limit: 2200, color: '#34d399' },
+    房租帳單: { limit: 10000, color: '#60a5fa' },
+    其他: { limit: 1500, color: '#94a3b8' }
   };
+  const PAY_METHODS = ['現金', '信用卡', 'LINE Pay', 'Apple Pay', '轉帳'];
 
   const DEFAULT_PROJECTS = [
     {
@@ -183,8 +189,12 @@
     calFilterOpen: true,
     calMonth: T0.slice(0, 7),
     calSel: T0,
+    moneyTab: 'sheet', // 'sheet' (試算表優先) | 'charts' (多圖表分析)
+    moneyMonth: T0.slice(0, 7),
     moneyDay: T0,
     moneyCat: '',
+    moneyQuery: '',
+    setTab: 'dash', // 'dash' | 'island' | 'sync' | 'google' | 'pomo' | 'about'
     goalExtra: 1000,
     moveFrom: '餐飲',
     moveTo: '購物',
@@ -385,7 +395,8 @@
     ['notes', 'notes', '便利貼'],
     ['projects', 'projects', '專案甘特圖'],
     ['money', 'money', '記帳與預算'],
-    ['life', 'life', '人生平衡與目標']
+    ['life', 'life', '人生平衡與目標'],
+    ['settings', 'settings', '設定']
   ];
 
   function renderNav() {
@@ -1003,29 +1014,26 @@
       }
       centerHtml = `<section class="card" style="padding:14px"><div class="sam-grid-wrap">${dowHeaders}${gridBody}</div></section>`;
     } else if (UI.calMode === 'week') {
-      // No-Scroll 7-Column Week View (fits entirely in one viewport without vertical scrolling!)
+      // Scrollable Hourly Week View (06:00 - 23:00)
       const sun = addDays(sel, -parseDate(sel).getDay());
       const days = Array.from({ length: 7 }, (_, i) => addDays(sun, i));
+      const hours = Array.from({ length: 18 }, (_, i) => i + 6);
       centerHtml = `
-        <div class="sam-week-noscroll">
-          ${days.map(ds => {
-            const dow = parseDate(ds).getDay();
-            const evs = getEventsForDate(ds);
-            const tks = allTasks.filter(x => x.due === ds && !x.done);
-            return `<div class="sam-wk-daycol${ds === t ? ' now' : ''}${ds === sel ? ' sel' : ''}" data-act="calSel" data-id="${ds}">
-              <div class="row" style="padding-bottom:6px;border-bottom:1px solid var(--line)">
-                <span class="xs ${dow === 0 ? 'bad' : dow === 6 ? '' : 'dim'}" style="${dow === 6 ? 'color:#60a5fa' : ''}">週${WD[dow]}</span>
-                <span class="sp"></span>
-                <b class="num" style="font-size:15px">${+ds.slice(8, 10)}</b>
-              </div>
-              ${evs.map(e => `<div class="sam-wk-card" style="--c:${e.color}">
-                <div class="xs dim num">${esc(e.start)}${e.end ? ' - ' + esc(e.end) : ''}</div>
-                <div style="font-weight:700;margin-top:2px">${esc(e.title)}</div>
-              </div>`).join('')}
-              ${tks.map(x => `<div class="sam-wk-card" style="--c:var(--muted);border-style:dashed"><div class="xs dim">待辦</div><div>${esc(x.text)}</div></div>`).join('')}
-              ${!evs.length && !tks.length ? '<div class="xs muted" style="margin-top:8px">無行程</div>' : ''}
-            </div>`;
-          }).join('')}
+        <div class="sam-week-scroll-wrap">
+          <div class="week-timeline">
+            <div class="wt-head">時間</div>
+            ${days.map(ds => {
+              const dow = parseDate(ds).getDay();
+              return `<div class="wt-head${ds === t ? ' now' : ''}" data-act="calSel" data-id="${ds}" style="cursor:pointer">週${WD[dow]} ${+ds.slice(8, 10)}</div>`;
+            }).join('')}
+            ${hours.map(hr => {
+              const hh = pad(hr);
+              return `<div class="wt-hour num">${hh}:00</div>` + days.map(ds => {
+                const hit = getEventsForDate(ds).filter(e => e.start.startsWith(hh + ':'));
+                return `<div class="wt-slot">${hit.map(e => `<div class="wt-ev" style="--c:${e.color};top:2px;min-height:36px" title="${esc(e.start)} ${esc(e.title)}">${esc(e.start)} ${esc(e.title)}</div>`).join('')}</div>`;
+              }).join('');
+            }).join('')}
+          </div>
         </div>
       `;
     } else {
@@ -1071,7 +1079,7 @@
         <aside class="card" style="padding:12px">
           <div class="tt-list-nav" style="margin-bottom:10px">
             <button class="tt-list-item${UI.calMode === 'month' ? ' on' : ''}" data-act="calMode" data-id="month">${ic('cal', 'ic-sm')}<span>月</span></button>
-            <button class="tt-list-item${UI.calMode === 'week' ? ' on' : ''}" data-act="calMode" data-id="week">${ic('habits', 'ic-sm')}<span>週（免捲動）</span></button>
+            <button class="tt-list-item${UI.calMode === 'week' ? ' on' : ''}" data-act="calMode" data-id="week">${ic('habits', 'ic-sm')}<span>週</span></button>
             <button class="tt-list-item${UI.calMode === 'day' ? ' on' : ''}" data-act="calMode" data-id="day">${ic('today', 'ic-sm')}<span>日</span></button>
           </div>
           <div class="tt-list-sec" style="border-top:1px solid var(--line);padding-top:10px">Google 日曆（${G.calendars.length}）</div>
@@ -1225,144 +1233,246 @@
     `;
   }
 
-  /* ---------- View 5: Money Planner Finance Dashboard ---------- */
+  /* ---------- View 5: Spreadsheet-First Finance + Auto Multi-Chart Dashboard ---------- */
   function viewMoney() {
-    const t = todayStr(), ym = t.slice(0, 7);
+    const t = todayStr();
+    const ym = UI.moneyMonth || t.slice(0, 7);
+    const cats = Object.keys(DB.budgets);
+    const monthRows = DB.expenses.filter(x => x.date.startsWith(ym));
+    const expenseRows = monthRows.filter(x => (x.type || 'expense') !== 'income');
+    const incomeRows = monthRows.filter(x => x.type === 'income');
+    const monthOut = expenseRows.reduce((s, x) => s + x.amt, 0);
+    const monthIn = incomeRows.reduce((s, x) => s + x.amt, 0);
+    const net = monthIn - monthOut;
+    const totalBudget = Object.values(DB.budgets).reduce((s, b) => s + b.limit, 0);
+    const budgetRem = totalBudget - monthOut;
+
+    const headHtml = `
+      <div class="page-head">
+        <div>
+          <h1>記帳與預算</h1>
+          <p>先在試算表直接輸入收支，系統會自動讀取資料生成多張視覺化圖表</p>
+        </div>
+        <div class="row">
+          <div class="seg">
+            <button class="${UI.moneyTab === 'sheet' ? 'on' : ''}" data-act="moneyTab" data-id="sheet">記帳試算表</button>
+            <button class="${UI.moneyTab === 'charts' ? 'on' : ''}" data-act="moneyTab" data-id="charts">圖表分析（6 組）</button>
+          </div>
+          <input type="month" id="moneyMonthPick" class="btn-sec" value="${ym}" style="height:36px">
+          <button class="btn-sec" data-act="modal" data-id="category">${ic('plus', 'ic-sm')}新增分類</button>
+        </div>
+      </div>
+    `;
+
+    // ---- Tab 1 (Default): Notion-Style Spreadsheet Table ----
+    if (UI.moneyTab === 'sheet') {
+      const q = (UI.moneyQuery || '').trim().toLowerCase();
+      const visibleRows = monthRows
+        .filter(x => (!UI.moneyCat || x.cat === UI.moneyCat) && (!q || `${x.note} ${x.cat} ${x.pay || ''} ${x.memo || ''}`.toLowerCase().includes(q)))
+        .slice()
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      return `
+        ${headHtml}
+        <div class="sheet-summary">
+          <div class="sheet-stat"><div class="xs dim">本月支出</div><div class="v num">${moneyFmt(monthOut)}</div></div>
+          <div class="sheet-stat"><div class="xs dim">本月收入</div><div class="v num good">${moneyFmt(monthIn)}</div></div>
+          <div class="sheet-stat"><div class="xs dim">本月結餘</div><div class="v num ${net < 0 ? 'bad' : 'good'}">${net < 0 ? '-' : ''}${moneyFmt(Math.abs(net))}</div></div>
+          <div class="sheet-stat"><div class="xs dim">預算剩餘</div><div class="v num ${budgetRem < 0 ? 'bad' : ''}">${budgetRem < 0 ? '-' : ''}${moneyFmt(Math.abs(budgetRem))}</div></div>
+        </div>
+
+        <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
+          <input id="moneySearchIn" class="sheet-in" style="max-width:240px" value="${esc(UI.moneyQuery)}" placeholder="搜尋項目、分類或備註…">
+          <select id="moneyCatFilter" class="btn-sec">
+            <option value="">全部分類（${monthRows.length} 筆）</option>
+            ${cats.map(c => `<option value="${esc(c)}" ${UI.moneyCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+          </select>
+          <span class="sp"></span>
+          <button class="btn-sec" data-act="exportMonthJson">匯出 ${ym}.json</button>
+          <button class="btn-pri sm" data-act="moneyTab" data-id="charts">前往圖表分析 →</button>
+        </div>
+
+        <form id="sheetAddForm" class="sheet-wrap">
+          <table class="sheet-table">
+            <thead>
+              <tr>
+                <th style="width:128px">日期</th>
+                <th style="width:82px">類型</th>
+                <th>項目名稱</th>
+                <th style="width:120px">分類</th>
+                <th style="width:110px">付款方式</th>
+                <th style="width:105px">金額</th>
+                <th style="width:150px">備註</th>
+                <th style="width:60px"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="sheet-add-row">
+                <td><input class="sheet-in" name="date" type="date" value="${t}"></td>
+                <td><select class="sheet-in" name="type"><option value="expense">支出</option><option value="income">收入</option></select></td>
+                <td><input class="sheet-in" name="note" required placeholder="輸入項目後按 Enter…" autocomplete="off"></td>
+                <td><select class="sheet-in" name="cat">${cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></td>
+                <td><select class="sheet-in" name="pay">${PAY_METHODS.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select></td>
+                <td><input class="sheet-in num" name="amt" type="number" min="1" required placeholder="0"></td>
+                <td><input class="sheet-in" name="memo" placeholder="選填"></td>
+                <td><button type="submit" class="btn-pri sm" style="width:100%">＋</button></td>
+              </tr>
+              ${visibleRows.map(x => {
+                const isInc = x.type === 'income';
+                const col = DB.budgets[x.cat]?.color || '#94a3b8';
+                return `<tr>
+                  <td class="num xs dim">${esc(x.date)}</td>
+                  <td><span class="cat-tag" style="--c:${isInc ? '#34d399' : '#fb923c'}">${isInc ? '收入' : '支出'}</span></td>
+                  <td style="font-weight:600">${esc(x.note)}</td>
+                  <td>
+                    <select class="sheet-in" style="height:26px;font-size:12px" data-editcat="${x.id}">
+                      ${cats.map(c => `<option value="${esc(c)}" ${x.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                    </select>
+                  </td>
+                  <td>
+                    <select class="sheet-in" style="height:26px;font-size:12px" data-editpay="${x.id}">
+                      ${PAY_METHODS.map(p => `<option value="${esc(p)}" ${(x.pay || '現金') === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+                    </select>
+                  </td>
+                  <td class="num" style="font-weight:800;color:${isInc ? 'var(--good)' : col}">${isInc ? '+' : '-'}${moneyFmt(x.amt)}</td>
+                  <td class="xs dim ell">${esc(x.memo || '')}</td>
+                  <td><button type="button" class="btn-sec" style="height:26px;padding:0 8px" data-act="delExp" data-id="${x.id}" title="刪除">${ic('trash', 'ic-sm')}</button></td>
+                </tr>`;
+              }).join('') || `<tr><td colspan="8" style="text-align:center;padding:28px" class="dim sm">這個月還沒有記帳資料，直接在上方第一列輸入即可開始！</td></tr>`}
+            </tbody>
+          </table>
+        </form>
+      `;
+    }
+
+    // ---- Tab 2: Auto-Generated Multi-Chart Dashboard (6 Visual Charts) ----
     const sf = safeToSpendInfo();
     const dim = daysInMonth(ym);
     const days = Array.from({ length: dim }, (_, i) => `${ym}-${pad(i + 1)}`);
-    const maxDay = Math.max(1, ...days.map(d => spentOn(d)));
+    const dayExpense = d => DB.expenses.filter(x => x.date === d && (x.type || 'expense') !== 'income').reduce((s, x) => s + x.amt, 0);
+    const maxDay = Math.max(1, ...days.map(dayExpense));
     const selDay = UI.moneyDay.startsWith(ym) ? UI.moneyDay : t;
 
-    // Donut chart segments
+    // 1. Donut Chart by Category
     const catEntries = Object.entries(DB.budgets).map(([cat, cfg]) => ({
-      cat, color: cfg.color, limit: cfg.limit, amt: spentOn(ym, cat)
+      cat, color: cfg.color, limit: cfg.limit,
+      amt: expenseRows.filter(x => x.cat === cat).reduce((s, x) => s + x.amt, 0)
     }));
-    const totalSpent = Math.max(1, catEntries.reduce((s, x) => s + x.amt, 0));
+    const totalOutSafe = Math.max(1, monthOut);
     const C = 2 * Math.PI * 58;
     let acc = 0;
     const donutSvg = `<svg class="donut-svg" viewBox="0 0 156 156">
       <circle cx="78" cy="78" r="58" fill="none" stroke="var(--panel-2)" stroke-width="18"/>
       ${catEntries.map(x => {
-        const len = (x.amt / totalSpent) * C;
+        const len = (x.amt / totalOutSafe) * C;
         const dashOffset = -acc;
         acc += len;
-        const dimOpacity = UI.moneyCat && UI.moneyCat !== x.cat ? 0.28 : 1;
-        return len > 0.5 ? `<circle cx="78" cy="78" r="58" fill="none" stroke="${x.color}" stroke-width="18" stroke-dasharray="${len} ${C}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 78 78)" style="opacity:${dimOpacity};cursor:pointer" data-act="moneyCat" data-id="${x.cat}"/>` : '';
+        return len > 0.5 ? `<circle cx="78" cy="78" r="58" fill="none" stroke="${x.color}" stroke-width="18" stroke-dasharray="${len} ${C}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 78 78)"/>` : '';
       }).join('')}
-      <text x="78" y="74" text-anchor="middle" fill="var(--dim)" font-size="11">${UI.moneyCat || '本月總支出'}</text>
-      <text x="78" y="94" text-anchor="middle" fill="var(--ink)" font-size="18" font-weight="800">${moneyFmt(UI.moneyCat ? spentOn(ym, UI.moneyCat) : sf.monthSpent)}</text>
+      <text x="78" y="74" text-anchor="middle" fill="var(--dim)" font-size="11">${ym} 支出</text>
+      <text x="78" y="94" text-anchor="middle" fill="var(--ink)" font-size="17" font-weight="800">${moneyFmt(monthOut)}</text>
     </svg>`;
 
-    const filteredList = DB.expenses
-      .filter(x => x.date.startsWith(ym) && (UI.moneyCat ? x.cat === UI.moneyCat : x.date === selDay))
-      .slice().reverse();
+    // 2. 6-Month Income vs Expense Comparison
+    const last6 = Array.from({ length: 6 }, (_, i) => {
+      const dt = parseDate(ym + '-01');
+      dt.setMonth(dt.getMonth() - (5 - i));
+      const mKey = ymd(dt).slice(0, 7);
+      const outV = DB.expenses.filter(x => x.date.startsWith(mKey) && (x.type || 'expense') !== 'income').reduce((s, x) => s + x.amt, 0);
+      const inV = DB.expenses.filter(x => x.date.startsWith(mKey) && x.type === 'income').reduce((s, x) => s + x.amt, 0);
+      return { mKey, label: `${+mKey.slice(5, 7)}月`, outV, inV };
+    });
+    const max6 = Math.max(1, ...last6.flatMap(x => [x.outV, x.inV]));
 
-    const unpaidBills = DB.bills.filter(b => !b.paid).reduce((s, b) => s + b.amt, 0);
+    // 3. Payment Method Breakdown
+    const payStats = PAY_METHODS.map(p => ({
+      name: p,
+      amt: expenseRows.filter(x => (x.pay || '現金') === p).reduce((s, x) => s + x.amt, 0)
+    })).filter(x => x.amt > 0);
 
     return `
-      <div class="page-head">
-        <div>
-          <h1>記帳與安全花費</h1>
-          <p>Money Planner 風格預算控管・在上方輸入「咖啡 85」即可自動分類記帳</p>
-        </div>
-        <button class="btn-pri" data-act="modal" data-id="expense">${ic('plus', 'ic-sm')}記一筆</button>
-      </div>
-
-      <div class="grid g-3" style="margin-bottom:16px">
+      ${headHtml}
+      <div class="grid g-3" style="margin-bottom:14px">
         <section class="card kpi-card hero-grad">
           <div class="xs dim">Safe to Spend（今日可花額度）</div>
           <div class="kpi-val num" style="margin:6px 0">${sf.safeToday < 0 ? '-' : ''}${moneyFmt(Math.abs(sf.safeToday))}</div>
-          <div class="xs dim num">本月預算 ${moneyFmt(sf.totalBudget)}・已用 ${Math.round((sf.monthSpent / Math.max(1, sf.totalBudget)) * 100)}%</div>
+          <div class="xs dim num">本月預算 ${moneyFmt(totalBudget)}・已用 ${Math.round((monthOut / Math.max(1, totalBudget)) * 100)}%</div>
         </section>
         <section class="card kpi-card">
-          <div class="xs dim">本月累計花費</div>
-          <div class="kpi-val num" style="margin:6px 0">${moneyFmt(sf.monthSpent)}</div>
-          <div class="xs ${sf.remaining >= 0 ? 'good' : 'bad'} num">${sf.remaining >= 0 ? `預算還剩 ${moneyFmt(sf.remaining)}` : `已超支 ${moneyFmt(-sf.remaining)}`}</div>
+          <div class="xs dim">${ym} 支出 vs 收入</div>
+          <div class="kpi-val num" style="margin:6px 0">${moneyFmt(monthOut)}</div>
+          <div class="xs good num">收入 ${moneyFmt(monthIn)} ・ 結餘 ${net >= 0 ? '+' : '-'}${moneyFmt(Math.abs(net))}</div>
         </section>
         <section class="card kpi-card">
-          <div class="xs dim">待繳固定帳單</div>
-          <div class="kpi-val num" style="margin:6px 0">${moneyFmt(unpaidBills)}</div>
-          <div class="xs dim">${DB.bills.filter(b => !b.paid).length} 筆尚未勾選繳費</div>
+          <div class="xs dim">付款方式分佈</div>
+          <div class="grid" style="gap:6px;margin-top:8px">
+            ${payStats.slice(0, 3).map(p => `<div class="row xs"><span>${p.name}</span><span class="sp"></span><b class="num">${moneyFmt(p.amt)}</b></div>`).join('') || '<div class="xs dim">尚無支出資料</div>'}
+          </div>
         </section>
       </div>
 
-      <div class="grid g-main-side" style="margin-bottom:16px">
-        <div class="grid">
-          <section class="card">
-            <div class="card-head">
-              <h2>每日花費分布</h2>
-              <span class="xs dim num">${md(selDay)}：${moneyFmt(spentOn(selDay))}</span>
-            </div>
-            <div class="bars-chart">
-              ${days.map(ds => `<button class="${ds === selDay && !UI.moneyCat ? 'on' : ''}${ds > t ? ' fut' : ''}" data-act="moneyDay" data-id="${ds}" ${ds > t ? 'disabled' : ''} title="${md(ds)} ${moneyFmt(spentOn(ds))}"><i style="height:${ds > t ? 3 : Math.max(4, (spentOn(ds) / maxDay) * 100)}%"></i></button>`).join('')}
-            </div>
-            <div class="row xs dim num" style="margin-top:6px"><span>1 日</span><span class="sp"></span><span>${Math.ceil(dim / 2)} 日</span><span class="sp"></span><span>${dim} 日</span></div>
-          </section>
-
-          <section class="card">
-            <div class="card-head">
-              <h2>${UI.moneyCat ? `「${UI.moneyCat}」本月明細` : `${md(selDay)} 記帳明細`}</h2>
-              ${UI.moneyCat ? `<button class="btn-sec" style="height:26px;font-size:11.5px" data-act="moneyCat" data-id="">顯示全部</button>` : ''}
-            </div>
-            <ul>
-              ${filteredList.map(x => `<li class="list-row">
-                <span class="leg-dot" style="background:${DB.budgets[x.cat]?.color || 'var(--accent)'}"></span>
-                <div class="sp">
-                  <div style="font-weight:600">${esc(x.note)}</div>
-                  <div class="xs dim">${esc(x.cat)}・${x.date}</div>
-                </div>
+      <div class="grid g-2" style="margin-bottom:14px">
+        <section class="card">
+          <div class="card-head"><h2>1. 分類支出佔比（甜甜圈圖）</h2></div>
+          <div class="donut-wrap">
+            ${donutSvg}
+            <div class="donut-legend">
+              ${catEntries.filter(x => x.amt > 0).map(x => `<div class="leg-btn">
+                <span class="leg-dot" style="background:${x.color}"></span>
+                <span class="sp">${x.cat}</span>
+                <span class="xs dim num">${Math.round((x.amt / totalOutSafe) * 100)}%</span>
                 <b class="num">${moneyFmt(x.amt)}</b>
-                <button class="btn-sec" style="height:26px;padding:0 7px" data-act="delExp" data-id="${x.id}" title="刪除">${ic('trash', 'ic-sm')}</button>
-              </li>`).join('') || '<li class="dim sm">目前沒有符合的記帳紀錄</li>'}
-            </ul>
-          </section>
-        </div>
+              </div>`).join('') || '<div class="xs dim">在試算表輸入支出後自動生成</div>'}
+            </div>
+          </div>
+        </section>
 
-        <div class="grid">
-          <section class="card">
-            <div class="card-head"><h2>花費分類佔比（點擊篩選）</h2></div>
-            <div class="donut-wrap">
-              ${donutSvg}
-              <div class="donut-legend">
-                ${catEntries.map(x => `<button class="leg-btn${UI.moneyCat === x.cat ? ' on' : ''}" data-act="moneyCat" data-id="${UI.moneyCat === x.cat ? '' : x.cat}">
-                  <span class="leg-dot" style="background:${x.color}"></span>
-                  <span class="sp">${x.cat}</span>
-                  <b class="num">${moneyFmt(x.amt)}</b>
-                </button>`).join('')}
+        <section class="card">
+          <div class="card-head"><h2>2. 近 6 個月收支對比</h2><span class="xs dim">綠＝收入 / 橘＝支出</span></div>
+          <div class="bars-chart" style="gap:14px;padding:8px 8px 0">
+            ${last6.map(m => `
+              <div style="flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px">
+                <div style="display:flex;align-items:flex-end;gap:4px;height:100%;width:100%;justify-content:center">
+                  <span style="width:14px;border-radius:4px 4px 0 0;background:var(--good);height:${Math.max(3, (m.inV / max6) * 100)}%" title="${m.mKey} 收入 ${moneyFmt(m.inV)}"></span>
+                  <span style="width:14px;border-radius:4px 4px 0 0;background:#fb923c;height:${Math.max(3, (m.outV / max6) * 100)}%" title="${m.mKey} 支出 ${moneyFmt(m.outV)}"></span>
+                </div>
               </div>
-            </div>
-          </section>
-
-          <section class="card">
-            <div class="card-head"><h2>分類預算與移動預算</h2></div>
-            <div class="grid" style="gap:11px;margin-bottom:14px">
-              ${catEntries.map(x => {
-                const over = x.amt > x.limit;
-                return `<div>
-                  <div class="row xs" style="margin-bottom:4px"><b>${x.cat}</b><span class="sp"></span><span class="num ${over ? 'bad' : 'dim'}">${moneyFmt(x.amt)} / ${moneyFmt(x.limit)}</span></div>
-                  <div class="bar" style="--c:${over ? 'var(--bad)' : x.color}"><i style="width:${Math.min(100, (x.amt / Math.max(1, x.limit)) * 100)}%"></i></div>
-                </div>`;
-              }).join('')}
-            </div>
-            <div style="padding-top:10px;border-top:1px solid var(--line)">
-              <div class="xs dim" style="margin-bottom:6px">快速調撥預算（Move Money）</div>
-              <div class="row" style="flex-wrap:wrap">
-                <select id="mvFrom" class="btn-sec">${Object.keys(DB.budgets).map(c => `<option value="${c}" ${UI.moveFrom === c ? 'selected' : ''}>從 ${c}</option>`).join('')}</select>
-                <select id="mvTo" class="btn-sec">${Object.keys(DB.budgets).map(c => `<option value="${c}" ${UI.moveTo === c ? 'selected' : ''}>轉到 ${c}</option>`).join('')}</select>
-                <button class="btn-pri sm" data-act="moveBudget">轉移 ${moneyFmt(UI.moveAmt)}</button>
-              </div>
-              <input class="range-in" type="range" min="100" max="2000" step="100" value="${UI.moveAmt}" data-range="moveAmt" style="margin-top:8px">
-            </div>
-          </section>
-        </div>
+            `).join('')}
+          </div>
+          <div class="row xs dim num" style="margin-top:6px;justify-content:space-around">${last6.map(m => `<span>${m.label}</span>`).join('')}</div>
+        </section>
       </div>
 
-      <!-- Bills + Savings Goals Simulator (Money Planner) -->
+      <div class="grid g-2" style="margin-bottom:14px">
+        <section class="card">
+          <div class="card-head">
+            <h2>3. 每日花費長條圖</h2>
+            <span class="xs dim num">${md(selDay)}：${moneyFmt(dayExpense(selDay))}</span>
+          </div>
+          <div class="bars-chart">
+            ${days.map(ds => `<button class="${ds === selDay ? 'on' : ''}${ds > t ? ' fut' : ''}" data-act="moneyDay" data-id="${ds}" ${ds > t ? 'disabled' : ''} title="${md(ds)} ${moneyFmt(dayExpense(ds))}"><i style="height:${ds > t ? 3 : Math.max(4, (dayExpense(ds) / maxDay) * 100)}%"></i></button>`).join('')}
+          </div>
+          <div class="row xs dim num" style="margin-top:6px"><span>1 日</span><span class="sp"></span><span>${Math.ceil(dim / 2)} 日</span><span class="sp"></span><span>${dim} 日</span></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>4. 分類預算進度</h2></div>
+          <div class="grid" style="gap:9px;max-height:200px;overflow-y:auto">
+            ${catEntries.map(x => {
+              const over = x.amt > x.limit;
+              return `<div>
+                <div class="row xs" style="margin-bottom:3px"><b>${x.cat}</b><span class="sp"></span><span class="num ${over ? 'bad' : 'dim'}">${moneyFmt(x.amt)} / ${moneyFmt(x.limit)}</span></div>
+                <div class="bar" style="--c:${over ? 'var(--bad)' : x.color}"><i style="width:${Math.min(100, (x.amt / Math.max(1, x.limit)) * 100)}%"></i></div>
+              </div>`;
+            }).join('')}
+          </div>
+        </section>
+      </div>
+
       <div class="grid g-2">
         <section class="card">
           <div class="card-head">
-            <h2>固定帳單（點擊打勾已繳）</h2>
+            <h2>5. 固定帳單</h2>
             <button class="btn-sec" style="height:26px;font-size:11.5px" data-act="modal" data-id="bill">${ic('plus', 'ic-sm')}新增帳單</button>
           </div>
           <ul>
@@ -1371,13 +1481,13 @@
               <div class="sp"><div class="${b.paid ? 'done-txt' : ''}" style="font-weight:600">${esc(b.name)}</div><div class="xs dim">每月 ${b.dueDay} 日</div></div>
               <b class="num">${moneyFmt(b.amt)}</b>
               <button class="btn-sec" style="height:26px;padding:0 7px" data-act="delBill" data-id="${b.id}" title="刪除">${ic('trash', 'ic-sm')}</button>
-            </li>`).join('') || '<li class="dim sm">尚未新增固定帳單，點右上角「＋新增帳單」建立</li>'}
+            </li>`).join('') || '<li class="dim sm">尚未新增固定帳單</li>'}
           </ul>
         </section>
 
         <section class="card">
           <div class="card-head">
-            <h2>存錢目標加速模擬</h2>
+            <h2>6. 存錢目標加速模擬</h2>
             <button class="btn-sec" style="height:26px;font-size:11.5px" data-act="modal" data-id="goal">${ic('plus', 'ic-sm')}新增目標</button>
           </div>
           ${DB.goals.length ? `
@@ -1400,7 +1510,7 @@
                 </div>`;
               }).join('')}
             </div>
-          ` : '<div class="dim sm">尚未新增存錢目標，點右上角「＋新增目標」建立</div>'}
+          ` : '<div class="dim sm">尚未新增存錢目標</div>'}
         </section>
       </div>
     `;
@@ -1414,6 +1524,148 @@
           <h1>人生平衡與目標</h1>
           <p>此頁面已清空，待後續一起討論並重新設計內容</p>
         </div>
+      </div>
+    `;
+  }
+
+  /* ---------- View 7: Unified Grouped Settings Center ---------- */
+  function viewSettings() {
+    const isSet = Object.assign({
+      size: '100', style: 'classic', open: 'hover', glass: false,
+      autoMinimize: true, minimizeSec: 10, autoHideFullscreen: true, screen: 'primary',
+      focusMin: 25, shortMin: 5, longMin: 15, sound: true
+    }, jget('fi_set', {}));
+
+    let body = '';
+    if (UI.setTab === 'dash') {
+      body = `
+        <section class="card">
+          <div class="card-head"><h2>儀表板外觀與版面</h2></div>
+          <div class="set-row">
+            <div><div style="font-weight:600">深色 ／ 淺色模式</div><div class="xs dim">切換主視窗明暗風格</div></div>
+            <div class="seg">
+              <button class="${DB.theme !== 'light' ? 'on' : ''}" data-act="setTheme" data-id="dark">深色</button>
+              <button class="${DB.theme === 'light' ? 'on' : ''}" data-act="setTheme" data-id="light">淺色</button>
+            </div>
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">主題強調色（同步套用至獨立提醒視窗）</div><div class="xs dim">黑底白字搭配你選擇的主題強調色</div></div>
+            <div class="row">${ACCENTS.map(([k, hex]) => `<button class="acc-dot${DB.accent === k ? ' on' : ''}" data-act="accent" data-id="${k}" style="background:${hex}"></button>`).join('')}</div>
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">收合主側邊欄為純線框圖示列</div><div class="xs dim">只留無色圖示，讓月曆與試算表更寬敞</div></div>
+            <label class="set-sw"><input type="checkbox" data-dashchk="sidebarCollapsed" ${DB.sidebarCollapsed ? 'checked' : ''}><i></i></label>
+          </div>
+        </section>
+      `;
+    } else if (UI.setTab === 'island') {
+      body = `
+        <section class="card">
+          <div class="card-head"><h2>動態島行為與樣式（與動態島共用設定）</h2></div>
+          <div class="set-row">
+            <div><div style="font-weight:600">顯示樣式</div><div class="xs dim">貼齊上緣（瀏海耳朵）或懸浮膠囊</div></div>
+            <div class="seg">
+              <button class="${isSet.style === 'classic' ? 'on' : ''}" data-act="isSetSeg" data-id="style|classic">貼齊上緣</button>
+              <button class="${isSet.style === 'floating' ? 'on' : ''}" data-act="isSetSeg" data-id="style|floating">懸浮膠囊</button>
+            </div>
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">閒置自動縮成極細橫黑線</div><div class="xs dim">Nusa 風格，避免擋住視窗標題列</div></div>
+            <label class="set-sw"><input type="checkbox" data-ischk="autoMinimize" ${isSet.autoMinimize ? 'checked' : ''}><i></i></label>
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">閒置幾秒後縮小</div><div class="xs dim">預設 10 秒</div></div>
+            <input type="number" min="3" max="300" class="sheet-in num" style="width:76px;text-align:right" value="${isSet.minimizeSec}" data-isnum="minimizeSec">
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">全螢幕自動隱藏</div><div class="xs dim">看影片或玩遊戲時自動收起</div></div>
+            <label class="set-sw"><input type="checkbox" data-ischk="autoHideFullscreen" ${isSet.autoHideFullscreen ? 'checked' : ''}><i></i></label>
+          </div>
+        </section>
+      `;
+    } else if (UI.setTab === 'sync') {
+      const approxKb = Math.max(1, Math.round(JSON.stringify(DB).length / 1024));
+      body = `
+        <section class="card">
+          <div class="card-head"><h2>Firebase 即時同步 ＋ Google Drive 按月歸檔</h2></div>
+          <div class="set-row">
+            <div><div style="font-weight:600">本機資料量</div><div class="xs dim">目前所有習慣、記帳、便利貼、專案共約 ${approxKb} KB（遠低於 Firebase 1 GB 免費額度）</div></div>
+            <button class="btn-sec" data-act="exportMonthJson">匯出本月歸檔 JSON</button>
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">雲端同步架構（規劃就緒）</div><div class="xs dim">熱資料走 Firebase Firestore（筆電／桌機／手機即時同步），舊月份打包為 YYYY-MM.json 歸檔至 Google Drive</div></div>
+            <span class="g-badge">待綁定 Firebase 專案</span>
+          </div>
+        </section>
+      `;
+    } else if (UI.setTab === 'google') {
+      body = `
+        <section class="card">
+          <div class="card-head"><h2>Google Calendar & Tasks</h2></div>
+          <div class="set-row">
+            <div><div style="font-weight:600">${G.connected ? `已連線：${esc(G.email || 'Google 帳號')}` : '尚未連線'}</div><div class="xs dim">${G.connected ? `已載入 ${G.calendars.length} 個日曆與 ${G.taskLists.length} 個 Tasks 清單` : '請切回動態島 → 設定 → Google 日曆完成 OAuth 登入'}</div></div>
+            <button class="btn-pri sm" data-act="syncNow">立即同步</button>
+          </div>
+        </section>
+      `;
+    } else if (UI.setTab === 'pomo') {
+      body = `
+        <section class="card">
+          <div class="card-head"><h2>番茄鐘與獨立提醒視窗</h2></div>
+          <div class="set-row">
+            <div><div style="font-weight:600">獨立提醒視窗預覽</div><div class="xs dim">黑底白字＋目前主題色，附帶多時段稍後提醒選單</div></div>
+            <button class="btn-pri sm" data-act="testNotify">測試提醒視窗</button>
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">專注時間（分鐘）</div></div>
+            <input type="number" min="1" max="120" class="sheet-in num" style="width:76px;text-align:right" value="${isSet.focusMin}" data-isnum="focusMin">
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">短休息（分鐘）</div></div>
+            <input type="number" min="1" max="60" class="sheet-in num" style="width:76px;text-align:right" value="${isSet.shortMin}" data-isnum="shortMin">
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">全域快捷鍵</div><div class="xs dim">切換主視窗／動態島：Alt+Shift+D ・ 番茄鐘：Alt+Shift+P</div></div>
+          </div>
+        </section>
+      `;
+    } else {
+      body = `
+        <section class="card">
+          <div class="card-head"><h2>關於 Focus Island</h2></div>
+          <div class="set-row">
+            <div><div style="font-weight:600">Focus Island v0.5.4</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
+            <button class="btn-sec" data-act="checkUpd">檢查更新</button>
+          </div>
+          <div class="set-row">
+            <div><div style="font-weight:600">完全終止 Focus Island</div><div class="xs dim">關閉主視窗、動態島與背景常駐程式</div></div>
+            <button class="btn-sec" style="color:var(--bad);border-color:rgba(255,107,114,.4)" data-act="quitApp">結束程式</button>
+          </div>
+        </section>
+      `;
+    }
+
+    return `
+      <div class="page-head">
+        <div>
+          <h1>設定中心（整合版）</h1>
+          <p>統一管理儀表板、動態島與雲端同步設定</p>
+        </div>
+      </div>
+
+      <div class="set-layout">
+        <aside class="card" style="padding:10px">
+          <div class="set-group-label">儀表板</div>
+          <button class="tt-list-item${UI.setTab === 'dash' ? ' on' : ''}" data-act="setTab" data-id="dash">外觀與版面</button>
+          <div class="set-group-label">動態島</div>
+          <button class="tt-list-item${UI.setTab === 'island' ? ' on' : ''}" data-act="setTab" data-id="island">動態島行為與樣式</button>
+          <div class="set-group-label">共用與雲端</div>
+          <button class="tt-list-item${UI.setTab === 'sync' ? ' on' : ''}" data-act="setTab" data-id="sync">雲端同步與歸檔</button>
+          <button class="tt-list-item${UI.setTab === 'google' ? ' on' : ''}" data-act="setTab" data-id="google">Google 日曆與待辦</button>
+          <button class="tt-list-item${UI.setTab === 'pomo' ? ' on' : ''}" data-act="setTab" data-id="pomo">番茄鐘與提醒</button>
+          <button class="tt-list-item${UI.setTab === 'about' ? ' on' : ''}" data-act="setTab" data-id="about">關於與結束程式</button>
+        </aside>
+        <div>${body}</div>
       </div>
     `;
   }
@@ -1483,6 +1735,22 @@
           <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">建立目標</button></div>
         </form>
       `;
+    } else if (type === 'category') {
+      card.innerHTML = `
+        <h2 style="font-size:17px">新增記帳分類</h2>
+        <form id="modalForm" data-mtype="category" class="grid">
+          <label class="field">分類名稱<input name="name" required placeholder="例如：寵物 / 健身 / 醫療"></label>
+          <div class="grid g-2">
+            <label class="field">每月預算<input name="limit" type="number" min="100" value="2000" required></label>
+            <label class="field">代表色<select name="color">
+              <option value="#fb923c">活力橘</option><option value="#60a5fa">天空藍</option>
+              <option value="#34d399">翠綠</option><option value="#a78bfa">靛紫</option>
+              <option value="#f472b6">玫瑰粉</option><option value="#facc15">暖陽黃</option>
+            </select></label>
+          </div>
+          <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">新增分類</button></div>
+        </form>
+      `;
     } else if (type === 'project') {
       card.innerHTML = `
         <h2 style="font-size:17px">新增專案里程碑</h2>
@@ -1508,7 +1776,7 @@
     renderNav();
     renderSidebarPomo();
     updateTopStatus();
-    const views = { today: viewToday, tasks: viewTasks, habits: viewHabits, cal: viewCal, notes: viewNotes, projects: viewProjects, money: viewMoney, life: viewLife };
+    const views = { today: viewToday, tasks: viewTasks, habits: viewHabits, cal: viewCal, notes: viewNotes, projects: viewProjects, money: viewMoney, life: viewLife, settings: viewSettings };
     $('#viewport').innerHTML = (views[UI.view] || viewToday)();
   }
 
@@ -1639,8 +1907,63 @@
         if (t) { t.done = !t.done; saveDB(); render(); }
         break;
       }
+      case 'moneyTab': UI.moneyTab = id; render(); break;
       case 'moneyDay': UI.moneyDay = id; UI.moneyCat = ''; render(); break;
       case 'moneyCat': UI.moneyCat = id; render(); break;
+      case 'exportMonthJson': {
+        const ym = UI.moneyMonth || todayStr().slice(0, 7);
+        const payload = {
+          month: ym,
+          exportedAt: new Date().toISOString(),
+          expenses: DB.expenses.filter(x => x.date.startsWith(ym)),
+          habitLogs: Object.fromEntries(Object.entries(DB.habitLogs).filter(([d]) => d.startsWith(ym))),
+          pomoLogs: pomoLogs.filter(x => x.date && x.date.startsWith(ym))
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${ym}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`已匯出 ${ym}.json 歸檔檔案`);
+        break;
+      }
+      case 'setTab': UI.setTab = id; render(); break;
+      case 'setTheme': DB.theme = id; saveDB(); applyTheme(); render(); break;
+      case 'isSetSeg': {
+        const [k, v] = id.split('|');
+        const s = jget('fi_set', {});
+        s[k] = v;
+        jset('fi_set', s);
+        render();
+        showToast('已更新動態島設定（切回動態島時生效）');
+        break;
+      }
+      case 'syncNow': syncGoogle(true); break;
+      case 'testNotify': {
+        invoke('show_notification', {
+          payload: {
+            id: uid(),
+            title: '測試獨立提醒視窗',
+            body: '黑底白字＋主題強調色，點「稍後提醒」可選擇延後時段',
+            time_label: '',
+            kind: 'task',
+            task_id: null,
+            list_id: null
+          }
+        }).catch(() => {});
+        break;
+      }
+      case 'checkUpd': {
+        showToast('正在檢查更新…');
+        invoke('check_update').then(info => {
+          if (info && info.version) showToast(`發現新版本 v${info.version}，可於動態島「設定 → 關於」安裝`);
+          else showToast('目前已是最新版本');
+        }).catch(e => showToast('檢查更新失敗：' + e));
+        break;
+      }
+      case 'quitApp': invoke('quit_app').catch(() => {}); break;
       case 'delExp': {
         const removed = DB.expenses.find(x => x.id === id);
         DB.expenses = DB.expenses.filter(x => x.id !== id);
@@ -1687,7 +2010,58 @@
     }
   });
 
+  document.addEventListener('change', e => {
+    if (e.target.id === 'moneyMonthPick') {
+      UI.moneyMonth = e.target.value || todayStr().slice(0, 7);
+      render();
+      return;
+    }
+    if (e.target.id === 'moneyCatFilter') {
+      UI.moneyCat = e.target.value;
+      render();
+      return;
+    }
+    if (e.target.dataset.editcat) {
+      const row = DB.expenses.find(x => x.id === e.target.dataset.editcat);
+      if (row) { row.cat = e.target.value; saveDB(); render(); }
+      return;
+    }
+    if (e.target.dataset.editpay) {
+      const row = DB.expenses.find(x => x.id === e.target.dataset.editpay);
+      if (row) { row.pay = e.target.value; saveDB(); }
+      return;
+    }
+    if (e.target.dataset.dashchk) {
+      DB[e.target.dataset.dashchk] = e.target.checked;
+      saveDB();
+      applyTheme();
+      return;
+    }
+    if (e.target.dataset.ischk) {
+      const s = jget('fi_set', {});
+      s[e.target.dataset.ischk] = e.target.checked;
+      jset('fi_set', s);
+      showToast('已儲存動態島設定');
+      return;
+    }
+    if (e.target.dataset.isnum) {
+      const s = jget('fi_set', {});
+      const k = e.target.dataset.isnum;
+      s[k] = Math.max(1, parseInt(e.target.value, 10) || 10);
+      jset('fi_set', s);
+      showToast('已儲存設定');
+      return;
+    }
+  });
+
   document.addEventListener('input', e => {
+    if (e.target.id === 'moneySearchIn') {
+      UI.moneyQuery = e.target.value;
+      render();
+      const el = $('#moneySearchIn');
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+      return;
+    }
     if (e.target.id === 'journalIn') {
       DB.journal[UI.day] = e.target.value;
       saveDB();
@@ -1722,6 +2096,30 @@
   });
 
   document.addEventListener('submit', async e => {
+    if (e.target.id === 'sheetAddForm') {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const note = String(fd.get('note') || '').trim();
+      const amt = Math.max(1, +fd.get('amt') || 0);
+      if (!note || !amt) return;
+      const date = String(fd.get('date') || todayStr());
+      const type = String(fd.get('type') || 'expense');
+      const cat = String(fd.get('cat') || '其他');
+      const pay = String(fd.get('pay') || '現金');
+      const memo = String(fd.get('memo') || '').trim();
+      const item = { id: uid(), date, type, note, cat, pay, amt, memo };
+      DB.expenses.push(item);
+      UI.moneyMonth = date.slice(0, 7);
+      saveDB();
+      showToast(`已新增${type === 'income' ? '收入' : '支出'}：${note} ${moneyFmt(amt)}`, () => {
+        DB.expenses = DB.expenses.filter(x => x.id !== item.id);
+        saveDB();
+      });
+      render();
+      $('#sheetAddForm input[name="note"]')?.focus();
+      return;
+    }
+
     if (e.target.id === 'ttTaskAddForm') {
       e.preventDefault();
       const inp = $('#ttTaskIn');
@@ -1865,6 +2263,16 @@
         });
         saveDB();
         showToast('已建立存錢目標');
+      } else if (type === 'category') {
+        const name = String(fd.get('name') || '').trim();
+        if (name) {
+          DB.budgets[name] = {
+            limit: Math.max(100, +fd.get('limit') || 2000),
+            color: String(fd.get('color') || '#60a5fa')
+          };
+          saveDB();
+          showToast(`已新增分類「${name}」`);
+        }
       } else if (type === 'project') {
         const p = DB.projects.find(x => x.id === fd.get('pid'));
         if (p) {
