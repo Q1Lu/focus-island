@@ -1074,16 +1074,56 @@ ul { list-style: none; }
 .sam-ev-chip {
   font-size: 11px;
   font-weight: 600;
-  line-height: 1.3;
-  padding: 2px 5px;
+  line-height: 1.35;
+  padding: 1.5px 5px;
   border-radius: 4px;
-  border-left: 3px solid var(--c, var(--accent));
-  background: color-mix(in srgb, var(--c, var(--accent)) 18%, var(--panel));
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Samsung Calendar: 跨日／全天行程為實體色塊條 */
+.sam-ev-chip.solid {
+  background: color-mix(in srgb, var(--c, var(--accent)) 82%, #000);
+  color: #ffffff;
+  border-left: none;
+  padding: 2px 6px;
+}
+.sam-ev-chip.solid.cont-l {
+  margin-left: -6px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.sam-ev-chip.solid.cont-r {
+  margin-right: -6px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+/* Samsung Calendar: 單日行程不填滿背景，僅左側細色條 */
+.sam-ev-chip.single {
+  background: transparent;
+  border-left: 2.5px solid var(--c, var(--accent));
+  border-radius: 2px;
+  padding: 1px 4px 1px 5px;
+}
+
+.sb-item.dragging { opacity: .45; }
+.sb-item.drag-over { box-shadow: inset 0 2px 0 var(--accent); }
+
+.task-notes-area {
+  width: 100%;
+  min-height: 130px;
+  resize: vertical;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+  outline: none;
+}
+.task-notes-area:focus { border-color: var(--accent); }
 
 /* No-Scroll 7-Column Week View */
 .sam-week-noscroll {

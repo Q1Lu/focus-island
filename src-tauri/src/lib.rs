@@ -443,6 +443,34 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn pomo_logs_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("pomodoro_logs.json"))
+}
+
+#[tauri::command]
+fn load_pomo_logs(app: AppHandle) -> Result<String, String> {
+    let path = pomo_logs_path(&app)?;
+    if !path.exists() {
+        return Ok("[]".to_string());
+    }
+    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_pomo_logs(app: AppHandle, data: String) -> Result<String, String> {
+    let path = pomo_logs_path(&app)?;
+    std::fs::write(&path, data).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn get_pomo_logs_path(app: AppHandle) -> Result<String, String> {
+    let path = pomo_logs_path(&app)?;
+    Ok(path.to_string_lossy().to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -467,6 +495,9 @@ pub fn run() {
             hide_sticky,
             set_sticky_topmost,
             sticky_sync,
+            load_pomo_logs,
+            save_pomo_logs,
+            get_pomo_logs_path,
             get_monitors,
             get_cursor_pos,
             set_island_bounds,
@@ -487,6 +518,7 @@ pub fn run() {
             google::google_get_tasks,
             google::google_add_task,
             google::google_toggle_task,
+            google::google_update_task_notes,
             google::google_log_pomo,
             google::open_external_url
         ])

@@ -33,18 +33,13 @@
       <!-- 側邊欄迷你番茄鐘 -->
       <div class="sb-pomo" id="sbPomo"></div>
 
-      <!-- 主題、強調色與系統控制 -->
+      <!-- 主題強調色與底部設定入口（深色、同步、結束已整合進設定中心） -->
       <div class="sb-foot">
         <div class="sb-accent-row" id="accentRow" title="切換強調色"></div>
-        <div class="sb-foot-actions">
-          <button class="sb-icon-btn" id="btnTheme" title="切換深色／淺色模式"></button>
-          <button class="sb-icon-btn" id="btnSync" title="立即同步 Google Calendar & Tasks">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-          </button>
-          <button class="sb-icon-btn danger" id="btnQuit" title="完全結束 Focus Island">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
-          </button>
-        </div>
+        <button class="sb-item" id="btnSettingsNav" data-act="view" data-id="settings" title="設定（深色模式、同步、結束程式）">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>設定</span>
+        </button>
       </div>
     </aside>
 

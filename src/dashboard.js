@@ -157,19 +157,38 @@
   ];
   if (!DB.yearGoal) DB.yearGoal = { word: 'STEADY', sub: '穩定累積每一天', milestone: '完成年度核心目標', done: false };
   if (typeof DB.brainDump !== 'string') DB.brainDump = '';
+  if (!Array.isArray(DB.navOrder)) DB.navOrder = [];
   const saveDB = () => jset('fi_dash_v2', DB);
 
   /* ---------- Shared State with Dynamic Island (Pomodoro, Tasks, Google) ---------- */
   let P = Object.assign({ mode: 'focus', running: false, endAt: 0, startAt: 0, remMs: 25 * 60e3, cycles: 0, todoId: '', todoTitle: '' }, jget('fi_pomo', {}));
   let pomoLogs = jget('fi_pomo_logs', []);
+  let pomoLogPath = '';
   let localTodos = jget('fi_todos', [
     { id: 't1', text: '整理本週 Google Calendar 行程', due: T0, dueTime: '18:00', done: false },
     { id: 't2', text: '檢視本月分類預算與固定帳單', due: T0, dueTime: '', done: false },
     { id: 't3', text: '完成專題簡報大綱', due: addDays(T0, 2), dueTime: '14:00', done: false }
   ]);
   const savePomo = () => jset('fi_pomo', P);
-  const savePomoLogs = () => jset('fi_pomo_logs', pomoLogs);
+  const savePomoLogs = () => {
+    jset('fi_pomo_logs', pomoLogs);
+    invoke('save_pomo_logs', { data: JSON.stringify(pomoLogs, null, 2) }).then(p => { if (p) pomoLogPath = p; }).catch(() => {});
+  };
   const saveLocalTodos = () => jset('fi_todos', localTodos);
+
+  invoke('get_pomo_logs_path').then(p => { if (p) { pomoLogPath = p; if (UI.view === 'focus') render(); } }).catch(() => {});
+  invoke('load_pomo_logs').then(raw => {
+    try {
+      const arr = JSON.parse(raw || '[]');
+      if (Array.isArray(arr) && arr.length) {
+        pomoLogs = arr;
+        jset('fi_pomo_logs', pomoLogs);
+        if (UI.view === 'focus' || UI.view === 'today') render();
+      } else if (pomoLogs.length) {
+        invoke('save_pomo_logs', { data: JSON.stringify(pomoLogs, null, 2) }).catch(() => {});
+      }
+    } catch (_) {}
+  }).catch(() => {});
 
   const G = { connected: false, email: '', syncing: false, calendars: [], events: [], tasks: [], taskLists: [], defaultListId: '@default' };
 
@@ -275,16 +294,33 @@
       const calColorMap = new Map(G.calendars.map(c => [c.id, c.color || '#60a5fa']));
       const calNameMap = new Map(G.calendars.map(c => [c.id, c.name || '']));
       return G.events
-        .filter(ev => ev.date === dateStr)
-        .map(ev => ({
-          start: ev.all_day ? '全天' : ev.start || '09:00',
-          end: ev.end || '',
-          title: ev.title,
-          location: ev.location || '',
-          calName: calNameMap.get(ev.cal_id) || '',
-          meet_url: ev.meet_url || '',
-          color: calColorMap.get(ev.cal_id) || '#60a5fa'
-        }));
+        .filter(ev => {
+          const ed = ev.end_date || ev.date;
+          return ev.date <= dateStr && ed >= dateStr;
+        })
+        .map(ev => {
+          const ed = ev.end_date || ev.date;
+          const isMulti = !!ev.multi_day || ed > ev.date;
+          return {
+            start: ev.all_day ? '全天' : (ev.date === dateStr ? (ev.start || '09:00') : '續'),
+            end: ev.end || '',
+            title: ev.title,
+            location: ev.location || '',
+            calName: calNameMap.get(ev.cal_id) || '',
+            meet_url: ev.meet_url || '',
+            color: calColorMap.get(ev.cal_id) || '#60a5fa',
+            all_day: !!ev.all_day,
+            multi_day: isMulti,
+            isStart: ev.date === dateStr,
+            isEnd: ed === dateStr
+          };
+        })
+        .sort((a, b) => {
+          const sa = (a.multi_day || a.all_day) ? 0 : 1;
+          const sb = (b.multi_day || b.all_day) ? 0 : 1;
+          if (sa !== sb) return sa - sb;
+          return (a.start || '').localeCompare(b.start || '');
+        });
     }
     return [];
   }
@@ -382,7 +418,7 @@
     document.documentElement.dataset.theme = DB.theme || 'dark';
     document.documentElement.dataset.accent = DB.accent || 'indigo';
     $('#appShell')?.classList.toggle('sb-mini', !!DB.sidebarCollapsed);
-    $('#btnTheme').innerHTML = ic(DB.theme === 'light' ? 'moon' : 'sun');
+    if ($('#btnTheme')) $('#btnTheme').innerHTML = ic(DB.theme === 'light' ? 'moon' : 'sun');
     $('#accentRow').innerHTML = ACCENTS.map(([k, hex]) =>
       `<button class="acc-dot${DB.accent === k ? ' on' : ''}" data-act="accent" data-id="${k}" style="background:${hex}" title="${k}"></button>`
     ).join('');
@@ -408,18 +444,26 @@
     ['notes', 'notes', '便利貼'],
     ['projects', 'projects', '專案甘特圖'],
     ['money', 'money', '記帳與預算'],
-    ['life', 'life', '人生平衡與目標'],
-    ['settings', 'settings', '設定']
+    ['life', 'life', '人生平衡與目標']
   ];
+
+  function getOrderedNavItems() {
+    const byKey = new Map(NAV_ITEMS.map(it => [it[0], it]));
+    const order = Array.isArray(DB.navOrder) ? DB.navOrder.filter(k => byKey.has(k)) : [];
+    const seen = new Set(order);
+    const full = [...order, ...NAV_ITEMS.map(it => it[0]).filter(k => !seen.has(k))];
+    return full.map(k => byKey.get(k));
+  }
 
   function renderNav() {
     const openTasks = getAllTasks().filter(x => !x.done).length;
-    $('#sbNav').innerHTML = NAV_ITEMS.map(([k, icon, label]) => `
-      <button class="sb-item${UI.view === k ? ' on' : ''}" data-act="view" data-id="${k}" title="${label}">
+    $('#sbNav').innerHTML = getOrderedNavItems().map(([k, icon, label]) => `
+      <button class="sb-item${UI.view === k ? ' on' : ''}" draggable="true" data-navkey="${k}" data-act="view" data-id="${k}" title="${label}（可拖曳調整順序）">
         ${ic(icon)}<span>${label}</span>
         ${k === 'tasks' && openTasks ? `<span class="sb-badge num">${openTasks}</span>` : ''}
       </button>
     `).join('');
+    $('#btnSettingsNav')?.classList.toggle('on', UI.view === 'settings');
   }
 
   function renderSidebarPomo() {
@@ -806,7 +850,10 @@
       <div class="page-head">
         <div>
           <h1>番茄鐘專注中心</h1>
-          <p>可指定正在做的 Google Tasks 待辦或 Google Calendar 行程，自動累積專注時間紀錄</p>
+          <p>專注紀錄自動獨立儲存於本機檔案 ${pomoLogPath ? `<code>${esc(pomoLogPath)}</code>` : '<code>pomodoro_logs.json</code>'}（不寫入 Google 日曆）</p>
+        </div>
+        <div class="row">
+          <button class="btn-sec" data-act="exportPomoJson">匯出 pomodoro_logs.json</button>
         </div>
       </div>
 
@@ -1024,10 +1071,17 @@
               <span class="xs dim">${esc(selTask.listTitle || '待辦')}</span>
             </div>
             <div style="font-size:17px;font-weight:800;margin-bottom:10px" class="${selTask.done ? 'done-txt' : ''}">${esc(selTask.text)}</div>
-            <div class="grid" style="gap:10px;margin-bottom:16px">
+            <div class="grid" style="gap:10px;margin-bottom:14px">
               <div class="row xs dim"><span>狀態</span><span class="sp"></span><b style="color:${selTask.done ? 'var(--good)' : 'var(--ink)'}">${selTask.done ? '已完成' : '進行中'}</b></div>
               <div class="row xs dim"><span>到期日</span><span class="sp"></span><b class="num" style="color:var(--ink)">${esc(selTask.due || '無期限')}${selTask.dueTime ? ' ' + esc(selTask.dueTime) : ''}</b></div>
-              ${selTask.notes ? `<div class="xs dim" style="padding:10px;border-radius:10px;background:var(--panel-2);white-space:pre-wrap">${esc(selTask.notes)}</div>` : ''}
+            </div>
+            <div style="margin-bottom:14px">
+              <div class="row" style="margin-bottom:6px">
+                <span class="xs dim" style="font-weight:700">備註</span>
+                <span class="sp"></span>
+                <button class="btn-sec" style="height:24px;padding:0 9px;font-size:11.5px" data-act="saveTaskNotes" data-id="${esc(selTask.id)}" data-lid="${esc(selTask.listId || '')}">儲存備註</button>
+              </div>
+              <textarea id="taskNotesIn" class="task-notes-area" data-tid="${esc(selTask.id)}" data-lid="${esc(selTask.listId || '')}" placeholder="輸入待辦備註、細節或連結…">${esc(selTask.notes || '')}</textarea>
             </div>
             <div class="row">
               <button class="btn-pri sm sp" data-act="todo" data-id="${esc(selTask.id)}" data-lid="${esc(selTask.listId || '')}">${selTask.done ? '標記為未完成' : '標記完成'}</button>
@@ -1271,7 +1325,13 @@
           const extra = evs.length - visibleEvs.length;
           gridBody += `<button class="sam-cell${ds.startsWith(ym) ? '' : ' out'}${ds === t ? ' now' : ''}${ds === sel ? ' sel' : ''}" data-act="calSel" data-id="${ds}">
             <div class="sam-day-top num"><b class="${dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}">${+ds.slice(8, 10)}</b></div>
-            ${visibleEvs.map(e => `<div class="sam-ev-chip" style="--c:${e.color}">${esc(e.title)}</div>`).join('')}
+            ${visibleEvs.map(e => {
+              const isSolid = e.multi_day || e.all_day;
+              const cls = isSolid
+                ? `sam-ev-chip solid${e.multi_day && !e.isStart ? ' cont-l' : ''}${e.multi_day && !e.isEnd ? ' cont-r' : ''}`
+                : 'sam-ev-chip single';
+              return `<div class="${cls}" style="--c:${e.color}" title="${esc(e.start)} ${esc(e.title)}">${esc(e.title)}</div>`;
+            }).join('')}
             ${extra > 0 ? `<div class="xs dim num">+${extra}</div>` : ''}
           </button>`;
         }
@@ -1821,6 +1881,24 @@
             <label class="set-sw"><input type="checkbox" data-dashchk="sidebarCollapsed" ${DB.sidebarCollapsed ? 'checked' : ''}><i></i></label>
           </div>
         </section>
+        <section class="card" style="margin-top:14px">
+          <div class="card-head">
+            <h2>自訂左側側邊欄順序</h2>
+            <button class="btn-sec" style="height:26px;font-size:11.5px" data-act="navReset">恢復預設</button>
+          </div>
+          <div class="xs dim" style="margin-bottom:10px">除了可以直接在左側拖曳調整外，也能在這裡用上下鍵精準排序（「設定」固定於最底部）</div>
+          <div class="grid" style="gap:6px">
+            ${getOrderedNavItems().map(([k, icon, label], idx, arr) => `
+              <div class="row" style="padding:7px 10px;border-radius:10px;background:var(--panel-2)">
+                ${ic(icon, 'ic-sm')}
+                <span class="sm" style="font-weight:600">${label}</span>
+                <span class="sp"></span>
+                <button class="btn-sec" style="height:24px;padding:0 8px" data-act="navMove" data-id="${k}|-1" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                <button class="btn-sec" style="height:24px;padding:0 8px" data-act="navMove" data-id="${k}|1" ${idx === arr.length - 1 ? 'disabled' : ''}>↓</button>
+              </div>
+            `).join('')}
+          </div>
+        </section>
       `;
     } else if (UI.setTab === 'island') {
       body = `
@@ -1898,7 +1976,7 @@
         <section class="card">
           <div class="card-head"><h2>關於 Focus Island</h2></div>
           <div class="set-row">
-            <div><div style="font-weight:600">Focus Island v0.5.5</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
+            <div><div style="font-weight:600">Focus Island v0.5.6</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
             <button class="btn-sec" data-act="checkUpd">檢查更新</button>
           </div>
           <div class="set-row">
@@ -2121,6 +2199,64 @@
         pomoLogs = pomoLogs.filter(x => x.id !== id);
         savePomoLogs();
         showToast('已刪除專注紀錄');
+        render();
+        break;
+      }
+      case 'exportPomoJson': {
+        const blob = new Blob([JSON.stringify(pomoLogs, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'pomodoro_logs.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('已匯出 pomodoro_logs.json');
+        break;
+      }
+      case 'saveTaskNotes': {
+        const area = $('#taskNotesIn');
+        if (!area) break;
+        const notes = area.value;
+        const lid = el.dataset.lid || area.dataset.lid || '';
+        if (G.connected) {
+          const t = G.tasks.find(x => x.id === id);
+          if (t) {
+            t.notes = notes;
+            try {
+              await invoke('google_update_task_notes', { listId: lid || t.list_id, taskId: t.id, notes });
+              showToast('已儲存備註並同步至 Google Tasks');
+            } catch (err) {
+              showToast('備註同步失敗：' + err);
+            }
+          }
+        } else {
+          const t = localTodos.find(x => x.id === id);
+          if (t) {
+            t.notes = notes;
+            saveLocalTodos();
+            showToast('已儲存待辦備註');
+          }
+        }
+        break;
+      }
+      case 'navMove': {
+        const [k, dirStr] = id.split('|');
+        const dir = parseInt(dirStr, 10);
+        const order = getOrderedNavItems().map(it => it[0]);
+        const idx = order.indexOf(k);
+        const nextIdx = idx + dir;
+        if (idx >= 0 && nextIdx >= 0 && nextIdx < order.length) {
+          [order[idx], order[nextIdx]] = [order[nextIdx], order[idx]];
+          DB.navOrder = order;
+          saveDB();
+          render();
+        }
+        break;
+      }
+      case 'navReset': {
+        DB.navOrder = [];
+        saveDB();
+        showToast('已恢復預設側邊欄順序');
         render();
         break;
       }
@@ -2836,9 +2972,54 @@
   $('#modalBackdrop').addEventListener('click', e => { if (e.target.id === 'modalBackdrop') closeModal(); });
   $('#btnCollapseSb').addEventListener('click', () => { DB.sidebarCollapsed = !DB.sidebarCollapsed; saveDB(); applyTheme(); });
   $('#btnToIsland').addEventListener('click', () => invoke('open_island').catch(() => {}));
-  $('#btnTheme').addEventListener('click', () => { DB.theme = DB.theme === 'dark' ? 'light' : 'dark'; saveDB(); applyTheme(); });
-  $('#btnSync').addEventListener('click', () => syncGoogle(true));
-  $('#btnQuit').addEventListener('click', () => invoke('quit_app').catch(() => {}));
+  $('#btnTheme')?.addEventListener('click', () => { DB.theme = DB.theme === 'dark' ? 'light' : 'dark'; saveDB(); applyTheme(); });
+  $('#btnSync')?.addEventListener('click', () => syncGoogle(true));
+  $('#btnQuit')?.addEventListener('click', () => invoke('quit_app').catch(() => {}));
+
+  // Drag-and-drop sidebar reordering
+  let dragNavKey = '';
+  const sbNavEl = $('#sbNav');
+  sbNavEl.addEventListener('dragstart', e => {
+    const item = e.target.closest('[data-navkey]');
+    if (!item) return;
+    dragNavKey = item.dataset.navkey;
+    item.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragNavKey);
+  });
+  sbNavEl.addEventListener('dragover', e => {
+    if (!dragNavKey) return;
+    const item = e.target.closest('[data-navkey]');
+    if (!item || item.dataset.navkey === dragNavKey) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    sbNavEl.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+    item.classList.add('drag-over');
+  });
+  sbNavEl.addEventListener('dragleave', e => {
+    e.target.closest('[data-navkey]')?.classList.remove('drag-over');
+  });
+  sbNavEl.addEventListener('drop', e => {
+    const item = e.target.closest('[data-navkey]');
+    sbNavEl.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+    if (!item || !dragNavKey || item.dataset.navkey === dragNavKey) return;
+    e.preventDefault();
+    const order = getOrderedNavItems().map(it => it[0]);
+    const fromIdx = order.indexOf(dragNavKey);
+    const toIdx = order.indexOf(item.dataset.navkey);
+    if (fromIdx >= 0 && toIdx >= 0) {
+      const [moved] = order.splice(fromIdx, 1);
+      order.splice(toIdx, 0, moved);
+      DB.navOrder = order;
+      saveDB();
+      renderNav();
+      if (UI.view === 'settings' && UI.setTab === 'dash') render();
+    }
+  });
+  sbNavEl.addEventListener('dragend', () => {
+    dragNavKey = '';
+    sbNavEl.querySelectorAll('.dragging, .drag-over').forEach(x => x.classList.remove('dragging', 'drag-over'));
+  });
 
   document.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {

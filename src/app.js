@@ -267,7 +267,21 @@ const P = Object.assign({
 }, jget('fi_pomo', {}));
 let pomoLogs = jget('fi_pomo_logs', []);
 const savePomo = () => jset('fi_pomo', P);
-const savePomoLogs = () => jset('fi_pomo_logs', pomoLogs);
+const savePomoLogs = () => {
+  jset('fi_pomo_logs', pomoLogs);
+  invoke('save_pomo_logs', { data: JSON.stringify(pomoLogs, null, 2) }).catch(() => {});
+};
+invoke('load_pomo_logs').then(raw => {
+  try {
+    const arr = JSON.parse(raw || '[]');
+    if (Array.isArray(arr) && arr.length) {
+      pomoLogs = arr;
+      jset('fi_pomo_logs', pomoLogs);
+    } else if (pomoLogs.length) {
+      invoke('save_pomo_logs', { data: JSON.stringify(pomoLogs, null, 2) }).catch(() => {});
+    }
+  } catch (_) {}
+}).catch(() => {});
 
 let pomoEditing = false;
 const pDur = m => (m === 'focus' ? SET.focusMin : m === 'short' ? SET.shortMin : SET.longMin) * 60e3;
@@ -372,9 +386,6 @@ function pFinish(auto = false) {
     if (spentMs >= 60e3 || auto) {
       pomoLogs.push({ id: uid(), date: todayStr(), min, todoId: P.todoId, source: P.source || (P.todoId ? 'task' : 'free'), title, startAt: startMs, at: endMs });
       savePomoLogs();
-      if (G.connected && SET.logPomoToCal) {
-        invoke('google_log_pomo', { title, startMs, endMs }).catch(() => {});
-      }
     }
     P.cycles += 1;
     const next = P.cycles % SET.every === 0 ? 'long' : 'short';
@@ -894,7 +905,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.5.5</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.5.6</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>

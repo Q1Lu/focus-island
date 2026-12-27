@@ -1,5 +1,5 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use chrono::{DateTime, Days, Local, NaiveTime, TimeZone};
+use chrono::{DateTime, Days, Local, NaiveDate, NaiveTime, TimeZone};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -48,6 +48,8 @@ pub struct CalEvent {
     pub cal_id: String,
     pub title: String,
     pub date: String,
+    pub end_date: String,
+    pub multi_day: bool,
     pub start: String,
     pub end: String,
     pub start_ms: Option<i64>,
@@ -559,11 +561,26 @@ pub async fn google_get_events(
                         .as_str()
                         .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
                         .map(|d| d.with_timezone(&Local));
+                    let start_date = s_dt.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default();
+                    let end_date = match (s_dt, e_dt) {
+                        (Some(s), Some(e)) => {
+                            let ed = if e.time() == NaiveTime::from_hms_opt(0, 0, 0).unwrap() && e.date_naive() > s.date_naive() {
+                                e.date_naive().checked_sub_days(Days::new(1)).unwrap_or(s.date_naive())
+                            } else {
+                                e.date_naive()
+                            };
+                            ed.format("%Y-%m-%d").to_string()
+                        }
+                        _ => start_date.clone(),
+                    };
+                    let multi_day = !start_date.is_empty() && end_date > start_date;
                     out.push(CalEvent {
                         id,
                         cal_id: cal_id.clone(),
                         title,
-                        date: s_dt.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default(),
+                        date: start_date,
+                        end_date,
+                        multi_day,
                         start: s_dt.map(|d| d.format("%H:%M").to_string()).unwrap_or_default(),
                         end: e_dt.map(|d| d.format("%H:%M").to_string()).unwrap_or_default(),
                         start_ms: s_dt.map(|d| d.timestamp_millis()),
@@ -573,11 +590,21 @@ pub async fn google_get_events(
                         location,
                     });
                 } else if let Some(d_str) = it["start"]["date"].as_str() {
+                    let start_date = d_str.to_string();
+                    let end_date = it["end"]["date"]
+                        .as_str()
+                        .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+                        .and_then(|d| d.checked_sub_days(Days::new(1)))
+                        .map(|d| d.format("%Y-%m-%d").to_string())
+                        .unwrap_or_else(|| start_date.clone());
+                    let multi_day = !start_date.is_empty() && end_date > start_date;
                     out.push(CalEvent {
                         id,
                         cal_id: cal_id.clone(),
                         title,
-                        date: d_str.to_string(),
+                        date: start_date,
+                        end_date,
+                        multi_day,
                         start: String::new(),
                         end: String::new(),
                         start_ms: None,
@@ -765,6 +792,38 @@ pub async fn google_toggle_task(
         .send()
         .await
         .map_err(|e| format!("更新待辦失敗：{e}"))?;
+
+    if !resp.status().is_success() {
+        let j: Value = resp.json().await.unwrap_or_default();
+        let msg = j["error"]["message"].as_str().unwrap_or("更新失敗");
+        return Err(format!("Google Tasks 錯誤：{msg}"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn google_update_task_notes(
+    app: AppHandle,
+    list_id: String,
+    task_id: String,
+    notes: String,
+) -> Result<(), String> {
+    let token = get_valid_token(&app).await?;
+    let lid = if list_id.is_empty() { "@default".to_string() } else { list_id };
+    let url = format!(
+        "https://tasks.googleapis.com/tasks/v1/lists/{}/tasks/{}",
+        urlencoding_segment(&lid),
+        urlencoding_segment(&task_id)
+    );
+    let body = json!({ "notes": notes });
+    let client = reqwest::Client::new();
+    let resp = client
+        .patch(&url)
+        .bearer_auth(&token)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("更新待辦備註失敗：{e}"))?;
 
     if !resp.status().is_success() {
         let j: Value = resp.json().await.unwrap_or_default();
