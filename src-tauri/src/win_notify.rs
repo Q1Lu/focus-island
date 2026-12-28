@@ -208,10 +208,8 @@ mod imp {
                         }
                         if !fresh.is_empty() {
                             if let Some(main_win) = app.get_webview_window("main") {
-                                if !crate::dashboard_is_open() {
-                                    let _ = main_win.show();
-                                    let _ = main_win.set_always_on_top(true);
-                                }
+                                let _ = main_win.show();
+                                let _ = main_win.set_always_on_top(true);
                             }
                             let _ = app.emit("win-notif-new", &fresh);
                         }

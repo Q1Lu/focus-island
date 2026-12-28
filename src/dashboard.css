@@ -2087,6 +2087,146 @@ ul { list-style: none; }
 .tk-grp-row:last-child { border-bottom: 0; }
 .tk-grp-row:hover { background: var(--hover); }
 
+/* ---------- Countdown (倒數日) View ---------- */
+.cd-hero {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) auto;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 26px;
+  border-radius: 20px;
+  background:
+    radial-gradient(460px 220px at 92% 15%, color-mix(in srgb, var(--c, var(--accent)) 22%, transparent), transparent 72%),
+    var(--panel);
+  border: 1px solid color-mix(in srgb, var(--c, var(--accent)) 36%, var(--line));
+  margin-bottom: 16px;
+}
+.cd-hero-title {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin: 6px 0 4px;
+}
+.cd-hero-right {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.cd-hero-days {
+  font-size: 54px;
+  font-weight: 900;
+  line-height: 0.96;
+  letter-spacing: -0.03em;
+  color: var(--c, var(--accent));
+}
+.cd-hero-days small {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--dim);
+  margin-left: 4px;
+}
+.cd-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--ink);
+}
+.cd-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+.cd-card {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color .16s, transform .16s;
+}
+.cd-card:hover {
+  border-color: color-mix(in srgb, var(--c, var(--accent)) 48%, var(--line));
+  transform: translateY(-1px);
+}
+.cd-card.pinned {
+  border-color: color-mix(in srgb, var(--c, var(--accent)) 52%, var(--line));
+  background:
+    radial-gradient(240px 120px at 100% 0%, color-mix(in srgb, var(--c, var(--accent)) 14%, transparent), transparent 72%),
+    var(--panel);
+}
+.cd-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--c, var(--accent)) 16%, transparent);
+  color: var(--c, var(--accent));
+}
+.cd-days-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 2px;
+}
+.cd-days-num {
+  font-size: 36px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--c, var(--ink));
+}
+.cd-dir-tag {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--dim);
+}
+.cd-dir-tag.today {
+  background: rgba(16, 185, 129, .2);
+  color: #34d399;
+}
+.cd-prog {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.cd-prog i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--c, var(--accent));
+}
+.cd-card-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.cd-pin-btn.on {
+  color: var(--c, var(--accent));
+  background: color-mix(in srgb, var(--c, var(--accent)) 16%, transparent);
+}
+
 @media (max-width: 1180px) {
   .nap-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nap-body, .nap-row-3, .nap-row-mid, .nap-row-bot { grid-template-columns: minmax(0, 1fr); }

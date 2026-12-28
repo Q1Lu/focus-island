@@ -74,6 +74,7 @@
     notes: '<path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9l-6-6z"/><path d="M15 3v6h6"/>',
     pin: '<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
     bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    hourglass: '<path d="M5 2h14M5 22h14M7 2v5l5 5 5-5V2M7 22v-5l5-5 5 5v5"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'
   };
   const ic = (n, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -251,12 +252,26 @@
   if (!Array.isArray(DB.habitGroups) || !DB.habitGroups.length) {
     DB.habitGroups = ['早上', '下午', '晚上', '其他'];
   }
+  if (!Array.isArray(DB.countdowns)) DB.countdowns = [];
+  if (!Array.isArray(DB.countdownCats) || !DB.countdownCats.length) {
+    DB.countdownCats = ['考試', '旅行', '生日', '紀念日', '工作', '其他'];
+  }
   const CUSTOM_PALETTE = ['#a78bfa', '#60a5fa', '#34d399', '#fb923c', '#f472b6', '#facc15', '#38bdf8'];
   const getMoneyTypes = () => DB.moneyTypes;
   const findMoneyType = id => DB.moneyTypes.find(t => t.id === id || t.label === id) || DB.moneyTypes[0];
   const getMoneyPays = () => DB.moneyPays;
   const getHabitGroups = () => DB.habitGroups;
+  const getCountdownCats = () => DB.countdownCats;
   const getTaskTypeLists = () => (G.connected ? G.taskLists : localTaskLists);
+  function addCustomCountdownCat(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    if (!DB.countdownCats.includes(clean)) {
+      DB.countdownCats.push(clean);
+      saveDB();
+    }
+    return clean;
+  }
   function addCustomMoneyCat(name) {
     const clean = String(name || '').trim();
     if (!clean) return '';
@@ -332,6 +347,8 @@
     taskLateOnly: false,
     taskSel: '',
     taskDoneOpen: true,
+    cdFilter: 'all', // 'all' | 'upcoming' | 'past'
+    cdCat: 'all',
     calMode: 'month', // 'month' | 'week' | 'day'
     calFilterOpen: true,
     calMonth: T0.slice(0, 7),
@@ -614,6 +631,7 @@
     ['tasks', 'tasks', '待辦清單'],
     ['habits', 'habits', '習慣'],
     ['cal', 'cal', '日曆'],
+    ['countdown', 'hourglass', '倒數日'],
     ['focus', 'clock', '番茄鐘'],
     ['notes', 'notes', '便利貼'],
     ['projects', 'projects', '專案甘特圖'],
@@ -1817,6 +1835,171 @@
     `;
   }
 
+  /* ---------- View: Countdown (倒數日 & 紀念日) ---------- */
+  function countdownTargetMs(item) {
+    const tm = item.time && /^\d{1,2}:\d{2}$/.test(item.time) ? item.time : '00:00';
+    const [h, m] = tm.split(':').map(Number);
+    const dt = parseDate(item.date || todayStr());
+    dt.setHours(h || 0, m || 0, 0, 0);
+    return dt.getTime();
+  }
+  function countdownDayDiff(dateStr) {
+    const a = parseDate(todayStr()).getTime();
+    const b = parseDate(dateStr || todayStr()).getTime();
+    return Math.round((b - a) / 864e5);
+  }
+  function countdownProgress(item) {
+    if (!item.startDate || !item.date) return null;
+    const s = parseDate(item.startDate).getTime();
+    const e = parseDate(item.date).getTime();
+    const now = parseDate(todayStr()).getTime();
+    if (e <= s) return null;
+    const pct = Math.max(0, Math.min(100, Math.round(((now - s) / (e - s)) * 100)));
+    return pct;
+  }
+
+  function viewCountdown() {
+    const now = Date.now();
+    const cats = [...new Set([...getCountdownCats(), ...DB.countdowns.map(x => x.cat).filter(Boolean)])];
+    const items = DB.countdowns.map(x => {
+      const days = countdownDayDiff(x.date);
+      const tgtMs = countdownTargetMs(x);
+      const wd = WD[parseDate(x.date || todayStr()).getDay()];
+      return { ...x, days, tgtMs, wd, prog: countdownProgress(x) };
+    });
+
+    const upcoming = items.filter(x => x.days >= 0);
+    const past = items.filter(x => x.days < 0);
+
+    // Hero featured countdown: pinned first, else nearest upcoming, else most recent past
+    const featured =
+      items.find(x => x.pinned) ||
+      upcoming.slice().sort((a, b) => a.days - b.days)[0] ||
+      past.slice().sort((a, b) => b.days - a.days)[0] ||
+      null;
+
+    // Filter list
+    let list = items;
+    if (UI.cdFilter === 'upcoming') list = upcoming;
+    else if (UI.cdFilter === 'past') list = past;
+    if (UI.cdCat !== 'all') list = list.filter(x => x.cat === UI.cdCat);
+
+    // Sort: pinned first, then upcoming (nearest first), then past (most recent first)
+    list = list.slice().sort((a, b) => {
+      if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+      const aUp = a.days >= 0, bUp = b.days >= 0;
+      if (aUp !== bUp) return aUp ? -1 : 1;
+      if (aUp) return a.days - b.days;
+      return b.days - a.days;
+    });
+
+    const heroHtml = featured ? (() => {
+      const col = featured.color || 'var(--accent)';
+      const dirLabel = featured.days === 0 ? '就是今天！' : featured.days > 0 ? '距離目標還有' : '距離那天已過';
+      const absD = Math.abs(featured.days);
+      return `
+        <section class="cd-hero" style="--c:${col}">
+          <div>
+            <div class="row" style="gap:8px">
+              ${featured.pinned ? `<span class="cd-cat-pill">📌 釘選倒數</span>` : ''}
+              <span class="cd-cat-pill">${esc(featured.cat || '其他')}</span>
+              <span class="xs dim">${dirLabel}</span>
+            </div>
+            <div class="cd-hero-title">${esc(featured.title)}</div>
+            <div class="sm dim num">目標日期：${esc(fmtSlashDate(featured.date))}（週${featured.wd}）${featured.time ? ' ' + esc(featured.time) : ''}</div>
+            ${featured.note ? `<div class="sm dim" style="margin-top:6px">${esc(featured.note)}</div>` : ''}
+            ${featured.prog !== null ? `
+              <div style="margin-top:12px;max-width:420px">
+                <div class="row xs dim" style="margin-bottom:4px"><span>起始 ${esc(fmtSlashDate(featured.startDate))}</span><span class="sp"></span><span class="num">${featured.prog}%</span></div>
+                <div class="cd-prog"><i style="width:${featured.prog}%"></i></div>
+              </div>
+            ` : ''}
+          </div>
+          <div class="cd-hero-right">
+            <div class="cd-hero-days num">${featured.days === 0 ? 'TODAY' : `${absD}<small>天</small>`}</div>
+            <div class="cd-live-pill" data-cdtarget="${featured.tgtMs}">${fmtCdLive(featured.tgtMs - now)}</div>
+            <div class="row" style="margin-top:4px">
+              <button class="btn-sec" style="height:28px;padding:0 10px;font-size:12px" data-act="cdEdit" data-id="${esc(featured.id)}">編輯</button>
+            </div>
+          </div>
+        </section>
+      `;
+    })() : '';
+
+    return `
+      <div class="page-head">
+        <div>
+          <h1>倒數日</h1>
+          <p>${upcoming.length} 個即將到來・${past.length} 個紀念日／已過日期</p>
+        </div>
+        <button class="btn-pri" data-act="modal" data-id="countdown">${ic('plus', 'ic-sm')}新增倒數日</button>
+      </div>
+
+      ${heroHtml}
+
+      <div class="tk-top-bar">
+        <div class="tk-pill-bar" style="margin-bottom:0">
+          <button class="tk-pill-chip${UI.cdFilter === 'all' ? ' on' : ''}" data-act="cdFilter" data-id="all">全部 <span class="num">${items.length}</span></button>
+          <button class="tk-pill-chip${UI.cdFilter === 'upcoming' ? ' on' : ''}" data-act="cdFilter" data-id="upcoming">即將到來 <span class="num">${upcoming.length}</span></button>
+          <button class="tk-pill-chip${UI.cdFilter === 'past' ? ' on' : ''}" data-act="cdFilter" data-id="past">紀念日 / 已過 <span class="num">${past.length}</span></button>
+        </div>
+        <select class="tk-pill-sel" id="cdCatFilter" title="篩選分類">
+          <option value="all" ${UI.cdCat === 'all' ? 'selected' : ''}>全部分類 (${cats.length})</option>
+          ${cats.map(c => `<option value="${esc(c)}" ${UI.cdCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+          <option value="__new__">＋ 自訂分類…</option>
+        </select>
+      </div>
+
+      ${list.length ? `
+        <div class="cd-grid">
+          ${list.map(x => {
+            const col = x.color || '#7c6df7';
+            const absD = Math.abs(x.days);
+            const dirTag = x.days === 0
+              ? '<span class="cd-dir-tag today">就是今天</span>'
+              : x.days > 0
+                ? '<span class="cd-dir-tag">倒數</span>'
+                : '<span class="cd-dir-tag">已經過</span>';
+            return `
+              <article class="cd-card${x.pinned ? ' pinned' : ''}" style="--c:${col}">
+                <div class="row">
+                  <span class="cd-cat-pill">${esc(x.cat || '其他')}</span>
+                  <span class="sp"></span>
+                  <span class="cd-card-acts">
+                    <button class="nt-ic-btn cd-pin-btn${x.pinned ? ' on' : ''}" data-act="cdPin" data-id="${esc(x.id)}" title="${x.pinned ? '取消釘選' : '釘選到精選卡片'}">${ic('pin', 'ic-sm')}</button>
+                    <button class="nt-ic-btn" data-act="cdEdit" data-id="${esc(x.id)}" title="編輯">${ic('pen', 'ic-sm')}</button>
+                    <button class="nt-ic-btn del" data-act="cdDel" data-id="${esc(x.id)}" title="刪除">${ic('trash', 'ic-sm')}</button>
+                  </span>
+                </div>
+                <div style="font-size:16px;font-weight:800" class="ell">${esc(x.title)}</div>
+                <div class="cd-days-row">
+                  <span class="cd-days-num num">${x.days === 0 ? '0' : absD}</span>
+                  <span class="sm dim" style="font-weight:700">天</span>
+                  ${dirTag}
+                </div>
+                <div class="xs dim num">${esc(fmtSlashDate(x.date))}（週${x.wd}）${x.time ? ' ' + esc(x.time) : ''}</div>
+                <div class="cd-live-pill" style="align-self:flex-start;font-size:11px;padding:3px 8px" data-cdtarget="${x.tgtMs}">${fmtCdLive(x.tgtMs - now)}</div>
+                ${x.prog !== null ? `
+                  <div>
+                    <div class="row xs dim" style="margin-bottom:3px"><span>進度</span><span class="sp"></span><span class="num">${x.prog}%</span></div>
+                    <div class="cd-prog"><i style="width:${x.prog}%"></i></div>
+                  </div>
+                ` : ''}
+                ${x.note ? `<div class="xs dim ell">${esc(x.note)}</div>` : ''}
+              </article>
+            `;
+          }).join('')}
+        </div>
+      ` : `
+        <section class="card" style="padding:46px 20px;text-align:center">
+          <div style="font-size:16px;font-weight:700;margin-bottom:6px">還沒有任何倒數日</div>
+          <div class="sm dim" style="margin-bottom:16px">記錄重要考試、出國旅行、生日或紀念日，系統會即時顯示剩餘天數與毫秒倒數</div>
+          <button class="btn-pri" data-act="modal" data-id="countdown">${ic('plus', 'ic-sm')}建立第一個倒數日</button>
+        </section>
+      `}
+    `;
+  }
+
   /* ---------- View: Windows-Style Pinnable Sticky Notes ---------- */
   function viewNotes() {
     stickies = loadStickies();
@@ -2377,7 +2560,7 @@
         <section class="card">
           <div class="card-head"><h2>關於 Focus Island</h2></div>
           <div class="set-row">
-            <div><div style="font-weight:600">Focus Island v0.6.1</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
+            <div><div style="font-weight:600">Focus Island v0.6.2</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
             <button class="btn-sec" data-act="checkUpd">檢查更新</button>
           </div>
           <div class="set-row">
@@ -2710,7 +2893,47 @@
           <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">建立任務</button></div>
         </form>
       `;
+    } else if (type === 'countdown') {
+      openCountdownModal(null);
+      return;
     }
+    bd.hidden = false;
+    card.querySelector('input')?.focus();
+  }
+  function openCountdownModal(item = null) {
+    const bd = $('#modalBackdrop'), card = $('#modalCard');
+    const cats = [...new Set([...getCountdownCats(), ...(item?.cat ? [item.cat] : [])])];
+    const colorOpts = [
+      ['#7c6df7', '靛紫'], ['#60a5fa', '天空藍'], ['#34d399', '翠綠'],
+      ['#fb923c', '活力橘'], ['#f43f5e', '玫瑰紅'], ['#facc15', '暖陽黃']
+    ];
+    const cur = item || { id: '', title: '', date: addDays(todayStr(), 14), time: '', startDate: '', cat: cats[0] || '考試', color: '#7c6df7', note: '', pinned: DB.countdowns.length === 0 };
+    card.innerHTML = `
+      <h2 style="font-size:17px">${cur.id ? '編輯倒數日' : '新增倒數日'}</h2>
+      <form id="modalForm" data-mtype="countdown" data-cdid="${esc(cur.id)}" class="grid">
+        <label class="field">標題<input name="title" required value="${esc(cur.title)}" placeholder="例如：期末考 / 日本旅行 / 生日"></label>
+        <div class="grid g-2">
+          <label class="field">目標日期<div style="margin-top:2px">${dateBoxHtml({ name: 'date', value: cur.date, required: true })}</div></label>
+          <label class="field">目標時間（選填）<input name="time" type="time" value="${esc(cur.time || '')}"></label>
+        </div>
+        <div class="grid g-2">
+          <label class="field">分類<select name="cat" data-customopt="countdownCat">${cats.map(c => `<option value="${esc(c)}" ${cur.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__new__">＋ 自訂分類…</option></select></label>
+          <label class="field">代表色<select name="color">${colorOpts.map(([hex, lbl]) => `<option value="${hex}" ${cur.color === hex ? 'selected' : ''}>${lbl}</option>`).join('')}</select></label>
+        </div>
+        <label class="field">起始日期（選填，用於計算進度條）${dateBoxHtml({ name: 'startDate', value: cur.startDate || '' })}</label>
+        <label class="field">備註（選填）<input name="note" value="${esc(cur.note || '')}" placeholder="寫一段激勵自己的話或準備清單…"></label>
+        <label class="row xs dim" style="gap:8px;cursor:pointer">
+          <input type="checkbox" name="pinned" ${cur.pinned ? 'checked' : ''}>
+          <span>釘選到「倒數日」最上方精選卡片</span>
+        </label>
+        <div class="row" style="margin-top:6px">
+          ${cur.id ? `<button type="button" class="btn-sec" style="color:var(--bad)" data-act="cdDel" data-id="${esc(cur.id)}">刪除</button>` : ''}
+          <span class="sp"></span>
+          <button type="button" class="btn-sec" data-act="closeModal">取消</button>
+          <button type="submit" class="btn-pri">${cur.id ? '儲存變更' : '建立倒數日'}</button>
+        </div>
+      </form>
+    `;
     bd.hidden = false;
     card.querySelector('input')?.focus();
   }
@@ -2725,7 +2948,7 @@
     renderNav();
     renderSidebarPomo();
     updateTopStatus();
-    const views = { today: viewToday, focus: viewFocus, tasks: viewTasks, habits: viewHabits, cal: viewCal, notes: viewNotes, projects: viewProjects, money: viewMoney, life: viewLife, settings: viewSettings };
+    const views = { today: viewToday, focus: viewFocus, tasks: viewTasks, habits: viewHabits, cal: viewCal, countdown: viewCountdown, notes: viewNotes, projects: viewProjects, money: viewMoney, life: viewLife, settings: viewSettings };
     $('#viewport').innerHTML = (views[UI.view] || viewToday)();
     startTaskCd();
   }
@@ -3059,6 +3282,32 @@
       case 'taskView': UI.taskView = id || 'table'; render(); break;
       case 'taskTime': UI.taskTime = id || 'all'; UI.taskLateOnly = false; render(); break;
       case 'taskLate': UI.taskLateOnly = !UI.taskLateOnly; render(); break;
+      case 'cdFilter': UI.cdFilter = id || 'all'; render(); break;
+      case 'cdPin': {
+        const target = DB.countdowns.find(x => x.id === id);
+        if (target) {
+          const next = !target.pinned;
+          DB.countdowns.forEach(x => { x.pinned = false; });
+          target.pinned = next;
+          saveDB();
+          showToast(next ? `已釘選「${target.title}」` : '已取消釘選');
+          render();
+        }
+        break;
+      }
+      case 'cdEdit': {
+        const item = DB.countdowns.find(x => x.id === id);
+        if (item) openCountdownModal(item);
+        break;
+      }
+      case 'cdDel': {
+        DB.countdowns = DB.countdowns.filter(x => x.id !== id);
+        saveDB();
+        closeModal();
+        showToast('已刪除倒數日');
+        render();
+        break;
+      }
       case 'taskList': UI.taskList = id; UI.taskSel = ''; render(); break;
       case 'taskSel': UI.taskSel = id; render(); break;
       case 'toggleTaskDone': UI.taskDoneOpen = !UI.taskDoneOpen; render(); break;
@@ -3427,6 +3676,15 @@
             }
           }
         });
+      } else if (kind === 'countdownCat') {
+        askCustomOption({
+          title: '自訂倒數日分類',
+          placeholder: '例如：演唱會 / 比賽 / 出國',
+          onSave: name => {
+            const c = addCustomCountdownCat(name);
+            if (c) { injectOption(c, c); showToast(`已新增分類「${c}」`); }
+          }
+        });
       } else if (kind === 'taskList') {
         askCustomOption({
           title: '自訂任務類型（新增清單）',
@@ -3445,6 +3703,24 @@
           }
         });
       }
+      return;
+    }
+
+    if (e.target.id === 'cdCatFilter') {
+      if (e.target.value === '__new__') {
+        e.target.value = UI.cdCat || 'all';
+        askCustomOption({
+          title: '自訂倒數日分類',
+          placeholder: '例如：演唱會 / 比賽 / 出國',
+          onSave: name => {
+            const c = addCustomCountdownCat(name);
+            if (c) { UI.cdCat = c; showToast(`已新增分類「${c}」`); render(); }
+          }
+        });
+        return;
+      }
+      UI.cdCat = e.target.value;
+      render();
       return;
     }
 
@@ -4179,6 +4455,29 @@
           notes: String(fd.get('notes') || ''),
           listId: String(fd.get('listId') || '')
         });
+      } else if (type === 'countdown') {
+        const title = String(fd.get('title') || '').trim();
+        const date = parseSlashDate(fd.get('date')) || todayStr();
+        const startDate = parseSlashDate(fd.get('startDate')) || '';
+        const time = String(fd.get('time') || '').trim();
+        const rawCat = String(fd.get('cat') || '其他');
+        const cat = rawCat === '__new__' ? '其他' : rawCat;
+        const color = String(fd.get('color') || '#7c6df7');
+        const note = String(fd.get('note') || '').trim();
+        const pinned = !!e.target.querySelector('input[name="pinned"]')?.checked;
+        const cdId = e.target.dataset.cdid || '';
+        if (title) {
+          if (pinned) DB.countdowns.forEach(x => { x.pinned = false; });
+          const existing = cdId ? DB.countdowns.find(x => x.id === cdId) : null;
+          if (existing) {
+            Object.assign(existing, { title, date, time, startDate, cat, color, note, pinned });
+            showToast(`已更新倒數日「${title}」`);
+          } else {
+            DB.countdowns.push({ id: uid(), title, date, time, startDate, cat, color, note, pinned });
+            showToast(`已新增倒數日「${title}」`);
+          }
+          saveDB();
+        }
       }
       closeModal();
       render();
@@ -4418,6 +4717,25 @@
       localTodos = jget('fi_todos', localTodos);
       syncGoogle(false);
       render();
+    }
+  });
+
+  window.addEventListener('storage', ev => {
+    if (!ev.key) return;
+    if (ev.key === 'fi_pomo') {
+      P = Object.assign(P, jget('fi_pomo', {}));
+      renderSidebarPomo();
+      if (UI.view === 'focus') render();
+    } else if (ev.key === 'fi_pomo_logs') {
+      pomoLogs = jget('fi_pomo_logs', []);
+      if (UI.view === 'focus' || UI.view === 'today') render();
+    } else if (ev.key === 'fi_water_logs') {
+      const ae = document.activeElement;
+      if (UI.view === 'today' && !(ae && /INPUT|TEXTAREA/.test(ae.tagName))) render();
+    } else if (ev.key === 'fi_todos') {
+      localTodos = jget('fi_todos', localTodos);
+      const ae = document.activeElement;
+      if ((UI.view === 'tasks' || UI.view === 'today') && !(ae && /INPUT|TEXTAREA/.test(ae.tagName))) render();
     }
   });
 

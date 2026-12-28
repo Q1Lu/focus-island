@@ -34,13 +34,14 @@ struct CursorPos {
 
 fn switch_to_dashboard(app: &AppHandle) -> Result<(), String> {
     DASHBOARD_OPEN.store(true, Ordering::SeqCst);
-    if let Some(main_win) = app.get_webview_window("main") {
-        let _ = main_win.hide();
-    }
     if let Some(dash_win) = app.get_webview_window("dashboard") {
         let _ = dash_win.unminimize();
         dash_win.show().map_err(|e| e.to_string())?;
         let _ = dash_win.set_focus();
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.show();
+        let _ = main_win.set_always_on_top(true);
     }
     let _ = app.emit("mode-changed", "dashboard");
     Ok(())
@@ -85,15 +86,11 @@ fn show_notification(app: AppHandle, payload: NotificationPayload) -> Result<(),
     if let Some(win) = app.get_webview_window("notify") {
         let _ = win.hide();
     }
-    if DASHBOARD_OPEN.load(Ordering::SeqCst) {
-        let _ = app.emit("dash-notify", payload);
-    } else {
-        if let Some(main_win) = app.get_webview_window("main") {
-            let _ = main_win.show();
-            let _ = main_win.set_always_on_top(true);
-        }
-        let _ = app.emit("island-notify", payload);
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.show();
+        let _ = main_win.set_always_on_top(true);
     }
+    let _ = app.emit("island-notify", payload);
     Ok(())
 }
 
@@ -225,9 +222,6 @@ fn quit_app(app: AppHandle) {
 
 #[tauri::command]
 fn set_window_visible(app: AppHandle, visible: bool) -> Result<(), String> {
-    if visible && DASHBOARD_OPEN.load(Ordering::SeqCst) {
-        return Ok(());
-    }
     let win = app
         .get_webview_window("main")
         .ok_or_else(|| "main window not found".to_string())?;
@@ -312,15 +306,13 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 let _ = app.emit("tray-pomo-toggle", ());
             }
             "island" => {
-                if DASHBOARD_OPEN.load(Ordering::SeqCst) {
-                    let _ = switch_to_island(app);
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_always_on_top(true);
                 }
                 let _ = app.emit("tray-island-toggle", ());
             }
             "settings" => {
-                if DASHBOARD_OPEN.load(Ordering::SeqCst) {
-                    let _ = switch_to_island(app);
-                }
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.show();
                     let _ = w.set_focus();
@@ -378,8 +370,9 @@ fn setup_shortcuts(app: &tauri::App) {
     let handle2 = app.handle().clone();
     let _ = app.global_shortcut().on_shortcut(island_shortcut, move |_app, _s, event| {
         if event.state == ShortcutState::Pressed {
-            if DASHBOARD_OPEN.load(Ordering::SeqCst) {
-                let _ = switch_to_island(&handle2);
+            if let Some(w) = handle2.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.set_always_on_top(true);
             }
             let _ = handle2.emit("shortcut-island-toggle", ());
         }

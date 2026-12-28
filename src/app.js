@@ -428,7 +428,6 @@ let curTab = jget('fi_tab', 'today');
 if (!PAGES.some(x => x[0] === curTab)) curTab = 'today';
 let isOpen = false;
 let isMini = false;
-let dashboardOpen = false;
 let lastActiveAt = Date.now();
 let isSetting = false;
 let setSec = 'general';
@@ -869,7 +868,7 @@ function renderToast() {
 }
 
 function showWinToast(item) {
-  if (!item || isSetting || dashboardOpen) return;
+  if (!item || isSetting) return;
   winToast = item;
   clearTimeout(winToastTimer);
   winToastTimer = setTimeout(() => dismissWinToast(), 6000);
@@ -1130,7 +1129,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.6.1</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.6.2</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -1182,7 +1181,7 @@ function pushIslandNotif(payload) {
   if (!payload || !payload.title) return;
   if (islandNotifs.some(x => x.id === payload.id)) return;
   islandNotifs.unshift(payload);
-  if (isSetting || dashboardOpen) return;
+  if (isSetting) return;
   isMini = false;
   isOpen = false;
   lastActiveAt = Date.now();
@@ -1202,7 +1201,7 @@ async function refreshWinNotifs(requestAccess = false) {
 }
 
 async function fitBounds(force = false, cursor = null) {
-  if (isSetting || dashboardOpen) return;
+  if (isSetting) return;
   if (!monitors.length) monitors = (await invoke('get_monitors')) || [];
   const m = pickMonitor(cursor);
   if (!m) return;
@@ -1238,7 +1237,7 @@ const isTyping = () => {
 };
 
 async function tickHover() {
-  if (isSetting || hiddenByFullscreen || dashboardOpen || isToasting()) return;
+  if (isSetting || hiddenByFullscreen || isToasting()) return;
   const c = await invoke('get_cursor_pos');
   if (!c || !curBounds) return;
   const r = curBounds;
@@ -1265,7 +1264,6 @@ async function tickHover() {
 }
 
 async function tickFullscreen() {
-  if (dashboardOpen) return;
   if (!SET.autoHideFullscreen || isSetting) {
     if (hiddenByFullscreen) { hiddenByFullscreen = false; await invoke('set_window_visible', { visible: true }); }
     return;
@@ -1279,7 +1277,7 @@ async function tickFullscreen() {
 }
 
 function render() {
-  if (isSetting || dashboardOpen) return;
+  if (isSetting) return;
   const toastActive = isToasting();
   const miniActive = !toastActive && !isOpen && isMini;
   const root = $('island');
@@ -1850,22 +1848,24 @@ listen('notify-task-done', ev => {
     }
   }
 });
-listen('mode-changed', ev => {
-  dashboardOpen = ev.payload === 'dashboard';
-  if (!dashboardOpen) {
-    Object.assign(SET, jget('fi_set', {}));
-    Object.assign(P, jget('fi_pomo', {}));
-    pomoLogs = jget('fi_pomo_logs', []);
-    localTodos = jget('fi_todos', []);
-    isMini = false;
-    lastActiveAt = Date.now();
-    applyLook();
-    render();
-    fitBounds(true);
-    if (G.connected) syncGoogle(false);
-  } else {
-    isOpen = false;
-  }
+listen('mode-changed', () => {
+  Object.assign(SET, jget('fi_set', {}));
+  Object.assign(P, jget('fi_pomo', {}));
+  pomoLogs = jget('fi_pomo_logs', []);
+  localTodos = jget('fi_todos', []);
+  applyLook();
+  render();
+  if (G.connected) syncGoogle(false);
+});
+window.addEventListener('storage', ev => {
+  if (!ev.key) return;
+  if (ev.key === 'fi_set') { Object.assign(SET, jget('fi_set', {})); applyLook(); }
+  else if (ev.key === 'fi_pomo') Object.assign(P, jget('fi_pomo', {}));
+  else if (ev.key === 'fi_pomo_logs') pomoLogs = jget('fi_pomo_logs', []);
+  else if (ev.key === 'fi_todos') localTodos = jget('fi_todos', []);
+  else if (ev.key === 'fi_dash_v2') applyLook();
+  else if (ev.key !== 'fi_water_logs') return;
+  render();
 });
 
 /* ---------- 啟動迴圈 ---------- */
