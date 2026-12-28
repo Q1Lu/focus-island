@@ -139,8 +139,8 @@ fn set_sticky_topmost(app: AppHandle, enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn sticky_sync(app: AppHandle) -> Result<(), String> {
-    let _ = app.emit("sticky-updated", ());
+fn sticky_sync(app: AppHandle, source: Option<String>) -> Result<(), String> {
+    let _ = app.emit("sticky-updated", source.unwrap_or_default());
     Ok(())
 }
 
@@ -505,6 +505,8 @@ pub fn run() {
             google::google_add_task,
             google::google_toggle_task,
             google::google_update_task_notes,
+            google::google_update_task,
+            google::google_delete_task,
             google::google_log_pomo,
             google::open_external_url,
             win_notify::win_notif_list,

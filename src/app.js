@@ -9,6 +9,16 @@ const WD = ['日', '一', '二', '三', '四', '五', '六'];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const fmtSlashDate = ymd => (ymd ? String(ymd).replace(/-/g, '/') : '');
+const parseSlashDate = raw => {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  let m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+  if (m) return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
+  m = s.match(/^(\d{1,2})[\/\-](\d{1,2})$/);
+  if (m) return `${new Date().getFullYear()}-${pad(+m[1])}-${pad(+m[2])}`;
+  return '';
+};
 const jget = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } };
 const jset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
@@ -39,7 +49,8 @@ const SVG_PATHS = {
   power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>',
   dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   droplet: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>',
-  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>'
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  sticky: '<path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3z"/><polyline points="14 3 14 9 20 9"/><line x1="8" y1="13" x2="14" y2="13"/><line x1="11" y1="10" x2="11" y2="16"/>'
 };
 const ic = (name, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${SVG_PATHS[name] || ''}</svg>`;
 
@@ -574,7 +585,7 @@ function renderCard() {
   isH('isHeadR', `${G.connected ? `<button data-is="gsync" class="is-mini" title="立即同步 Google">${ic('refresh', 'ic-sm')}</button>` : ''}<span class="is-dim">週${WD[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}</span><b>${clockStr()}</b>${batHtml()}`);
   isH('isDock', PAGES.map(([k, icon, n]) =>
     `<button data-is="tab" data-id="${k}" class="is-dk${k === curTab ? ' on' : ''}" title="${n}">${ic(icon)}</button>`
-  ).join('') + `<span class="is-dk-sep"></span><button data-is="dash" class="is-dk" title="開啟主視窗 (Alt+Shift+D)">${ic('dashboard')}</button><button data-is="set" class="is-dk" title="設定">${ic('settings')}</button>`);
+  ).join('') + `<span class="is-dk-sep"></span><button data-is="newSticky" class="is-dk" title="新增桌面便利貼">${ic('sticky')}</button><button data-is="dash" class="is-dk" title="開啟主視窗 (Alt+Shift+D)">${ic('dashboard')}</button><button data-is="set" class="is-dk" title="設定">${ic('settings')}</button>`);
 
   document.querySelectorAll('#isCard .is-pane').forEach(el => el.classList.toggle('on', el.dataset.pane === curTab));
   if (curTab === 'today') pgToday();
@@ -635,7 +646,7 @@ function taskRowHtml(x, ds, showListTag = false, showCountdown = false) {
     <button data-is="tg" data-id="${esc(x.id)}" data-lid="${esc(x.listId)}" class="is-chk" title="完成"></button>
     <span class="grow is-ell" title="${esc(x.text)}">${esc(x.text)}</span>
     ${showListTag && x.listTitle ? `<span class="cal-tag">${esc(x.listTitle)}</span>` : ''}
-    ${x.due && x.due < ds ? '<span class="is-red">逾期</span>' : x.due === ds ? `<span class="is-dim is-s">${x.dueTime || '今天'}</span>` : x.due ? `<span class="is-dim is-s">${esc(x.due.slice(5))}${x.dueTime ? ' ' + esc(x.dueTime) : ''}</span>` : ''}
+    ${x.due && x.due < ds ? '<span class="is-red">逾期</span>' : x.due === ds ? `<span class="is-dim is-s">${x.dueTime || '今天'}</span>` : x.due ? `<span class="is-dim is-s">${esc(fmtSlashDate(x.due))}${x.dueTime ? ' ' + esc(x.dueTime) : ''}</span>` : ''}
     <button data-is="pomo" data-id="${esc(x.id)}" data-title="${esc(x.text)}" class="is-mini" title="用番茄鐘做這項">${ic('focus', 'ic-sm')}</button>
   </li>`;
 }
@@ -1119,7 +1130,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.5.9</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.6.0</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -1346,6 +1357,17 @@ $('island').addEventListener('click', async e => {
     case 'prev': { pomoEditing = false; const i = PAGES.findIndex(x => x[0] === curTab); curTab = PAGES[(i - 1 + PAGES.length) % PAGES.length][0]; jset('fi_tab', curTab); break; }
     case 'next': { pomoEditing = false; const i = PAGES.findIndex(x => x[0] === curTab); curTab = PAGES[(i + 1) % PAGES.length][0]; jset('fi_tab', curTab); break; }
     case 'tkcat': SET.activeTaskList = id; saveSet(); break;
+    case 'newSticky': {
+      const list = jget('fi_stickies', []);
+      const arr = Array.isArray(list) ? list : [];
+      const created = { id: uid(), title: '', content: '', color: 'yellow', updatedAt: Date.now() };
+      arr.unshift(created);
+      jset('fi_stickies', arr);
+      invoke('sticky_sync', { source: 'island' }).catch(() => {});
+      invoke('open_sticky', { noteId: created.id }).catch(() => {});
+      setOpen(false);
+      return;
+    }
     case 'dash': setOpen(false); invoke('open_dashboard').catch(() => {}); return;
     case 'set': openSettings(b.dataset.sec || 'general'); return;
     case 'gsync': syncGoogle(true); return;
@@ -1531,13 +1553,34 @@ $('isAdd').onsubmit = async e => {
   await addTaskWithText(text, null);
 };
 
+$('isTkDatePick')?.addEventListener('click', () => {
+  const nat = $('isTkAddDate');
+  if (!nat) return;
+  const parsed = parseSlashDate($('isTkAddDateTxt')?.value);
+  if (parsed) nat.value = parsed;
+  try { nat.showPicker(); } catch { nat.click(); }
+});
+$('isTkAddDate')?.addEventListener('change', e => {
+  if ($('isTkAddDateTxt')) $('isTkAddDateTxt').value = fmtSlashDate(e.target.value);
+});
+$('isTkAddDateTxt')?.addEventListener('blur', e => {
+  const parsed = parseSlashDate(e.target.value);
+  if (parsed) {
+    e.target.value = fmtSlashDate(parsed);
+    if ($('isTkAddDate')) $('isTkAddDate').value = parsed;
+  } else if (!e.target.value.trim()) {
+    if ($('isTkAddDate')) $('isTkAddDate').value = '';
+  }
+});
+
 $('isTkAdd').onsubmit = async e => {
   e.preventDefault();
   const text = $('isTkAddText').value.trim();
-  const dueDate = $('isTkAddDate')?.value || '';
+  const dueDate = parseSlashDate($('isTkAddDateTxt')?.value) || $('isTkAddDate')?.value || '';
   const dueTime = $('isTkAddTime')?.value || '';
   if (!text) return;
   $('isTkAddText').value = '';
+  if ($('isTkAddDateTxt')) $('isTkAddDateTxt').value = '';
   if ($('isTkAddDate')) $('isTkAddDate').value = '';
   if ($('isTkAddTime')) $('isTkAddTime').value = '';
   await addTaskWithText(text, SET.activeTaskList, dueDate || null, dueTime ? `[${dueTime}]` : null, dueTime);

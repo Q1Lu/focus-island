@@ -503,8 +503,18 @@ html, body {
 .tk-form { display: flex; align-items: center; gap: 4px; margin-top: 2px; flex: none; }
 .tk-form .is-in { margin-top: 0; padding: 4px 6px; font-size: 11.5px; color-scheme: dark; }
 .tk-name { flex: 1; min-width: 0; }
-.tk-dt { width: 96px; flex: none; }
-.tk-tm { width: 72px; flex: none; }
+.tk-dt-wrap { position: relative; width: 108px; flex: none; display: flex; align-items: center; }
+.tk-dt { width: 100%; padding-right: 20px !important; font-variant-numeric: tabular-nums; }
+.tk-dt-btn {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+  width: 17px; height: 17px; border: 0; background: transparent; color: #a1a1aa;
+  font-size: 10px; line-height: 1; cursor: pointer; padding: 0; display: grid; place-items: center;
+}
+.tk-dt-btn:hover { color: #fff; }
+.tk-dt-native {
+  position: absolute; inset: 0; opacity: 0; pointer-events: none; width: 100%; height: 100%;
+}
+.tk-tm { width: 68px; flex: none; }
 .tk-sub {
   width: 24px; height: 24px; flex: none;
   border: 1px solid rgba(255, 255, 255, .25); border-radius: 7px;

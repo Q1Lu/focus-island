@@ -37,7 +37,11 @@
           <ul class="is-list tk-list" id="isTkList"></ul>
           <form id="isTkAdd" class="tk-form">
             <input id="isTkAddText" class="is-in tk-name" placeholder="Task 名稱" autocomplete="off" required>
-            <input id="isTkAddDate" type="date" class="is-in tk-dt" title="截止日期">
+            <div class="tk-dt-wrap">
+              <input id="isTkAddDateTxt" type="text" class="is-in tk-dt" placeholder="YYYY/MM/DD" maxlength="10" inputmode="numeric" autocomplete="off" title="截止日期 (YYYY/MM/DD)">
+              <button type="button" class="tk-dt-btn" id="isTkDatePick" title="開啟月曆選擇日期">📅</button>
+              <input id="isTkAddDate" type="date" class="tk-dt-native" tabindex="-1" aria-hidden="true">
+            </div>
             <input id="isTkAddTime" type="time" class="is-in tk-tm" title="截止時間（寫入備註）">
             <button type="submit" class="tk-sub" title="新增待辦">＋</button>
           </form>

@@ -866,6 +866,92 @@ pub async fn google_update_task_notes(
 }
 
 #[tauri::command]
+pub async fn google_update_task(
+    app: AppHandle,
+    list_id: String,
+    task_id: String,
+    title: Option<String>,
+    due_date: Option<String>,
+    clear_due: Option<bool>,
+    notes: Option<String>,
+) -> Result<(), String> {
+    let token = get_valid_token(&app).await?;
+    let lid = if list_id.is_empty() { "@default".to_string() } else { list_id };
+    let url = format!(
+        "https://tasks.googleapis.com/tasks/v1/lists/{}/tasks/{}",
+        urlencoding_segment(&lid),
+        urlencoding_segment(&task_id)
+    );
+    let mut obj = serde_json::Map::new();
+    if let Some(t) = title {
+        let trimmed = t.trim();
+        if !trimmed.is_empty() {
+            obj.insert("title".to_string(), json!(trimmed));
+        }
+    }
+    if clear_due.unwrap_or(false) {
+        obj.insert("due".to_string(), Value::Null);
+    } else if let Some(d) = due_date {
+        let d = d.trim();
+        if d.is_empty() {
+            obj.insert("due".to_string(), Value::Null);
+        } else {
+            obj.insert("due".to_string(), json!(format!("{d}T00:00:00.000Z")));
+        }
+    }
+    if let Some(n) = notes {
+        obj.insert("notes".to_string(), json!(n));
+    }
+    if obj.is_empty() {
+        return Ok(());
+    }
+    let client = reqwest::Client::new();
+    let resp = client
+        .patch(&url)
+        .bearer_auth(&token)
+        .json(&Value::Object(obj))
+        .send()
+        .await
+        .map_err(|e| format!("更新待辦失敗：{e}"))?;
+
+    if !resp.status().is_success() {
+        let j: Value = resp.json().await.unwrap_or_default();
+        let msg = j["error"]["message"].as_str().unwrap_or("更新失敗");
+        return Err(format!("Google Tasks 錯誤：{msg}"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn google_delete_task(
+    app: AppHandle,
+    list_id: String,
+    task_id: String,
+) -> Result<(), String> {
+    let token = get_valid_token(&app).await?;
+    let lid = if list_id.is_empty() { "@default".to_string() } else { list_id };
+    let url = format!(
+        "https://tasks.googleapis.com/tasks/v1/lists/{}/tasks/{}",
+        urlencoding_segment(&lid),
+        urlencoding_segment(&task_id)
+    );
+    let client = reqwest::Client::new();
+    let resp = client
+        .delete(&url)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .map_err(|e| format!("刪除待辦失敗：{e}"))?;
+
+    if !resp.status().is_success() {
+        let j: Value = resp.json().await.unwrap_or_default();
+        let msg = j["error"]["message"].as_str().unwrap_or("刪除失敗");
+        return Err(format!("Google Tasks 錯誤：{msg}"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn google_log_pomo(
     app: AppHandle,
     title: String,

@@ -21,7 +21,24 @@
   };
   const daysInMonth = ym => new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate();
   const md = s => `${+s.slice(5, 7)} 月 ${+s.slice(8, 10)} 日`;
+  const fmtSlashDate = s => (s ? String(s).replace(/-/g, '/') : '');
+  const parseSlashDate = raw => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    let m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+    if (m) return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
+    m = s.match(/^(\d{1,2})[\/\-](\d{1,2})$/);
+    if (m) return `${new Date().getFullYear()}-${pad(+m[1])}-${pad(+m[2])}`;
+    return '';
+  };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dateBoxHtml = ({ name = '', id = '', value = '', placeholder = 'YYYY/MM/DD', ghost = false, attrs = '', required = false } = {}) => `
+    <span class="fi-date-box${ghost ? ' ghost' : ''}">
+      <input type="text" class="fi-date-txt" ${id ? `id="${esc(id)}"` : ''} ${name ? `name="${esc(name)}"` : ''} value="${esc(fmtSlashDate(value))}" placeholder="${esc(placeholder)}" maxlength="10" inputmode="numeric" autocomplete="off" ${required ? 'required' : ''} ${attrs}>
+      <button type="button" class="fi-date-btn" data-datepicker="1" tabindex="-1" title="選擇日期">${ic('cal', 'ic-sm')}</button>
+      <input type="date" class="fi-date-native" value="${esc(value || '')}" tabindex="-1" aria-hidden="true">
+    </span>
+  `;
   const moneyFmt = n => `$${Math.round(n).toLocaleString('en-US')}`;
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const jget = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } };
@@ -201,13 +218,24 @@
     return init;
   }
   let stickies = loadStickies();
-  function saveStickies() {
+  let stickySyncTimer = 0;
+  let stickyComposing = false;
+  function saveStickies(immediate = false) {
     jset('fi_stickies', stickies);
-    invoke('sticky_sync').catch(() => {});
+    clearTimeout(stickySyncTimer);
+    if (immediate) {
+      invoke('sticky_sync', { source: 'dashboard' }).catch(() => {});
+    } else {
+      stickySyncTimer = setTimeout(() => {
+        invoke('sticky_sync', { source: 'dashboard' }).catch(() => {});
+      }, 260);
+    }
   }
 
   let localTaskLists = jget('fi_local_tasklists', [{ id: 'inbox', title: '收集箱' }]);
   const saveLocalTaskLists = () => jset('fi_local_tasklists', localTaskLists);
+  if (!DB.taskMeta || typeof DB.taskMeta !== 'object') DB.taskMeta = {};
+  if (!Array.isArray(DB.taskTypes) || !DB.taskTypes.length) DB.taskTypes = ['工作', '學業', '雜事', '生活'];
 
   /* ---------- UI View State ---------- */
   const UI = {
@@ -215,8 +243,13 @@
     day: T0,
     habitView: 'list', // 'list' (TickTick) | 'heatmap' (FocusHero)
     habitSel: '',
+    taskView: 'table', // 'table' (Notion Spreadsheet default) | 'list' (Grouped list)
     taskList: 'all', // 'all' | listId
     taskTime: 'all', // 'all' | 'today' | 'week7' | 'done'
+    taskPrio: 'all', // 'all' | 'high' | 'med' | 'low'
+    taskType: 'all', // 'all' | custom type
+    taskSort: 'due', // 'due' | 'status' | 'prio' | 'title'
+    taskLateOnly: false,
     taskSel: '',
     taskDoneOpen: true,
     calMode: 'month', // 'month' | 'week' | 'day'
@@ -1005,164 +1038,309 @@
     `;
   }
 
-  /* ---------- View: 3-Column Tasks (Google Lists on Left + Pill Time Filter on Center Top) ---------- */
+  /* ---------- View: Notion Spreadsheet Tasks + Image 2 Top Filter Bar ---------- */
+  function getTaskMeta(id) {
+    return (DB.taskMeta && DB.taskMeta[id]) || {};
+  }
+  function setTaskMeta(id, patch) {
+    if (!DB.taskMeta) DB.taskMeta = {};
+    DB.taskMeta[id] = Object.assign({}, DB.taskMeta[id] || {}, patch);
+    saveDB();
+  }
+  function taskTypeColorClass(t) {
+    if (!t) return '';
+    const idx = DB.taskTypes.indexOf(t);
+    if (idx >= 0) return `t-${idx % 6}`;
+    let h = 0;
+    for (let i = 0; i < t.length; i++) h = ((h << 5) - h + t.charCodeAt(i)) | 0;
+    return `t-${Math.abs(h) % 6}`;
+  }
+
   function viewTasks() {
     const t = todayStr();
+    const tmr = addDays(t, 1);
     const w7 = addDays(t, 7);
-    const all = getAllTasks();
+    const all = getAllTasks().map(x => {
+      const m = getTaskMeta(x.id);
+      const status = x.done ? 'done' : (m.status === 'doing' ? 'doing' : 'todo');
+      return {
+        ...x,
+        status,
+        priority: m.priority || '',
+        taskType: m.taskType || '',
+        tag: m.tag || ''
+      };
+    });
     const lists = G.connected ? G.taskLists : localTaskLists;
-    const dotColors = ['#60a5fa', '#34d399', '#fb923c', '#f43f5e', '#a78bfa', '#facc15'];
-
-    // Normalize legacy UI.taskList values
     if (['today', 'week7', 'done'].includes(UI.taskList)) UI.taskList = 'all';
 
-    // Scope by selected Task List (left sidebar)
-    const listScoped = UI.taskList === 'all'
-      ? all
-      : all.filter(x => x.listId === UI.taskList);
-    const listObj = lists.find(l => l.id === UI.taskList);
-    const title = UI.taskList === 'all' ? '全部待辦' : (listObj?.title || '清單');
+    // Collect all known task types (defaults + any custom used)
+    const allTypes = [...new Set([...(DB.taskTypes || ['工作', '學業', '雜事', '生活']), ...all.map(x => x.taskType).filter(Boolean)])];
 
+    // Summary stats across all tasks (Image 2 subtitle style)
     const openAll = all.filter(x => !x.done);
+    const lateAll = openAll.filter(x => x.due && x.due < t);
+    const todayAll = openAll.filter(x => x.due === t);
+
+    // Filter by list first for pill counts
+    const listScoped = UI.taskList === 'all' ? all : all.filter(x => x.listId === UI.taskList);
     const openScoped = listScoped.filter(x => !x.done);
     const doneScoped = listScoped.filter(x => x.done);
 
-    const cntAll = openScoped.length;
+    const cntAll = listScoped.length;
     const cntToday = openScoped.filter(x => x.due && x.due <= t).length;
     const cntWeek7 = openScoped.filter(x => x.due && x.due <= w7).length;
     const cntDone = doneScoped.length;
+    const cntLate = openScoped.filter(x => x.due && x.due < t).length;
 
-    let openList = [];
-    let doneList = [];
-    if (UI.taskTime === 'today') {
-      openList = openScoped.filter(x => x.due && x.due <= t);
-      doneList = doneScoped.filter(x => x.due && x.due <= t);
+    // Apply time filter (default = 'all', showing all tasks like Notion!)
+    let rows = listScoped;
+    if (UI.taskLateOnly) {
+      rows = openScoped.filter(x => x.due && x.due < t);
+    } else if (UI.taskTime === 'today') {
+      rows = openScoped.filter(x => x.due && x.due <= t);
     } else if (UI.taskTime === 'week7') {
-      openList = openScoped.filter(x => x.due && x.due <= w7);
-      doneList = doneScoped.filter(x => x.due && x.due <= w7);
+      rows = openScoped.filter(x => x.due && x.due <= w7);
     } else if (UI.taskTime === 'done') {
-      openList = [];
-      doneList = doneScoped;
-    } else {
-      openList = openScoped;
-      doneList = doneScoped;
+      rows = doneScoped;
     }
 
-    const selTask = all.find(x => x.id === UI.taskSel) || openList[0] || doneList[0] || null;
+    // Apply priority & type filters
+    if (UI.taskPrio !== 'all') rows = rows.filter(x => x.priority === UI.taskPrio);
+    if (UI.taskType !== 'all') rows = rows.filter(x => x.taskType === UI.taskType);
+
+    // Sort rows
+    const prioRank = { high: 0, med: 1, low: 2, '': 3 };
+    const statusRank = { doing: 0, todo: 1, done: 2 };
+    rows = rows.slice().sort((a, b) => {
+      if (UI.taskSort === 'status') {
+        const d = statusRank[a.status] - statusRank[b.status];
+        if (d) return d;
+      } else if (UI.taskSort === 'prio') {
+        const d = prioRank[a.priority] - prioRank[b.priority];
+        if (d) return d;
+      } else if (UI.taskSort === 'title') {
+        return a.text.localeCompare(b.text, 'zh-Hant');
+      }
+      // Default: open before done, then earliest due date
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      const ad = a.due || '9999-99-99', bd = b.due || '9999-99-99';
+      if (ad !== bd) return ad.localeCompare(bd);
+      return prioRank[a.priority] - prioRank[b.priority];
+    });
+
+    const prioLabel = { high: '高', med: '中', low: '低', '': '' };
+    const statusLabel = { todo: '● 未開始', doing: '● 進行中', done: '● 已完成' };
+
+    const tableHtml = `
+      <div class="nt-sheet-wrap">
+        <div class="nt-sheet-scroll">
+          <table class="nt-sheet">
+            <colgroup>
+              <col style="width:104px">
+              <col style="width:24%">
+              <col style="width:152px">
+              <col style="width:86px">
+              <col style="width:110px">
+              <col style="width:120px">
+              <col>
+            </colgroup>
+            <thead>
+              <tr>
+                <th>狀態</th>
+                <th>任務名稱</th>
+                <th>到期日</th>
+                <th>優先順序</th>
+                <th>任務類型</th>
+                <th>選取</th>
+                <th>說明</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(x => {
+                const cdHtml = !x.done && x.dl
+                  ? `<span class="tk-cdn ${cdLevel(x.dl - Date.now())}" data-dl="${x.dl}">${fmtMsLeft(x.dl - Date.now())}</span>`
+                  : '';
+                const lid = esc(x.listId || '');
+                const tid = esc(x.id);
+                return `
+                  <tr class="${x.done ? 'is-done' : ''}" data-tkrow="${tid}">
+                    <td>
+                      <select class="nt-st-sel ${x.status}" data-tkfield="status" data-id="${tid}" data-lid="${lid}">
+                        <option value="todo" ${x.status === 'todo' ? 'selected' : ''}>● 未開始</option>
+                        <option value="doing" ${x.status === 'doing' ? 'selected' : ''}>● 進行中</option>
+                        <option value="done" ${x.status === 'done' ? 'selected' : ''}>● 已完成</option>
+                      </select>
+                    </td>
+                    <td>
+                      <div class="nt-title-wrap">
+                        <input class="nt-cell-in nt-title-in" value="${esc(x.text)}" data-tkfield="title" data-id="${tid}" data-lid="${lid}" placeholder="任務名稱…">
+                        <span class="nt-row-acts">
+                          ${!x.done ? `<button type="button" class="nt-ic-btn" data-act="focusTask" data-id="${esc(x.text)}" title="用番茄鐘專注">${ic('clock', 'ic-sm')}</button>` : ''}
+                          <button type="button" class="nt-ic-btn del" data-act="delTask" data-id="${tid}" data-lid="${lid}" title="刪除任務">${ic('trash', 'ic-sm')}</button>
+                        </span>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="nt-due-cell">
+                        ${dateBoxHtml({ value: x.due, ghost: true, placeholder: 'YYYY/MM/DD', attrs: `data-tkfield="due" data-id="${tid}" data-lid="${lid}"` })}
+                        ${cdHtml}
+                      </div>
+                    </td>
+                    <td>
+                      <select class="nt-pill-sel ${x.priority ? 'p-' + x.priority : ''}" data-tkfield="priority" data-id="${tid}" data-lid="${lid}">
+                        <option value="" ${!x.priority ? 'selected' : ''}>—</option>
+                        <option value="high" ${x.priority === 'high' ? 'selected' : ''}>高</option>
+                        <option value="med" ${x.priority === 'med' ? 'selected' : ''}>中</option>
+                        <option value="low" ${x.priority === 'low' ? 'selected' : ''}>低</option>
+                      </select>
+                    </td>
+                    <td>
+                      <select class="nt-pill-sel ${taskTypeColorClass(x.taskType)}" data-tkfield="taskType" data-id="${tid}" data-lid="${lid}">
+                        <option value="" ${!x.taskType ? 'selected' : ''}>—</option>
+                        ${allTypes.map(tp => `<option value="${esc(tp)}" ${x.taskType === tp ? 'selected' : ''}>${esc(tp)}</option>`).join('')}
+                        <option value="__new__">＋ 自訂類型…</option>
+                      </select>
+                    </td>
+                    <td>
+                      <input class="nt-tag-in${x.tag ? ' has-val' : ''}" value="${esc(x.tag)}" data-tkfield="tag" data-id="${tid}" data-lid="${lid}" placeholder="選填標籤…">
+                    </td>
+                    <td>
+                      <input class="nt-cell-in" value="${esc(x.notes || '')}" data-tkfield="notes" data-id="${tid}" data-lid="${lid}" placeholder="選填說明…">
+                    </td>
+                  </tr>
+                `;
+              }).join('') || `<tr><td colspan="7" class="dim sm" style="padding:24px;text-align:center">目前沒有符合篩選條件的任務，直接在下方列輸入即可新增</td></tr>`}
+
+              <!-- Notion 底部快速新增列（每格皆可選填） -->
+              <tr class="nt-add-row" id="ntInlineAddRow">
+                <td>
+                  <select id="ntNewStatus" class="nt-st-sel todo">
+                    <option value="todo">● 未開始</option>
+                    <option value="doing">● 進行中</option>
+                  </select>
+                </td>
+                <td>
+                  <div class="nt-title-wrap">
+                    <input id="ntNewTitle" class="nt-cell-in" placeholder="＋ 全新任務（Enter 新增）" autocomplete="off">
+                    <button type="button" class="nt-ic-btn" data-act="tkAddInline" title="新增任務">${ic('plus', 'ic-sm')}</button>
+                  </div>
+                </td>
+                <td>${dateBoxHtml({ id: 'ntNewDue', value: UI.taskTime === 'today' ? t : '', ghost: true, placeholder: 'YYYY/MM/DD' })}</td>
+                <td>
+                  <select id="ntNewPrio" class="nt-pill-sel">
+                    <option value="">—</option>
+                    <option value="high">高</option>
+                    <option value="med">中</option>
+                    <option value="low">低</option>
+                  </select>
+                </td>
+                <td>
+                  <select id="ntNewType" class="nt-pill-sel">
+                    <option value="">—</option>
+                    ${allTypes.map(tp => `<option value="${esc(tp)}" ${UI.taskType === tp ? 'selected' : ''}>${esc(tp)}</option>`).join('')}
+                  </select>
+                </td>
+                <td><input id="ntNewTag" class="nt-tag-in" placeholder="選填…"></td>
+                <td><input id="ntNewNotes" class="nt-cell-in" placeholder="選填說明…"></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    // Image 2 Grouped List View
+    const groups = [
+      { key: 'late', label: '已逾期', items: rows.filter(x => !x.done && x.due && x.due < t) },
+      { key: 'today', label: '今天', items: rows.filter(x => !x.done && x.due === t) },
+      { key: 'tmr', label: '明天', items: rows.filter(x => !x.done && x.due === tmr) },
+      { key: 'w7', label: '未來 7 天', items: rows.filter(x => !x.done && x.due && x.due > tmr && x.due <= w7) },
+      { key: 'other', label: '稍後 / 無期限', items: rows.filter(x => !x.done && (!x.due || x.due > w7)) },
+      { key: 'done', label: '已完成', items: rows.filter(x => x.done) }
+    ].filter(g => g.items.length);
+
+    const listHtml = `
+      <div class="tk-grp-card">
+        ${groups.map(g => `
+          <div class="tk-grp-sec">
+            <div class="tk-grp-head"><span>${g.label}</span><span class="num">${g.items.length}</span></div>
+            ${g.items.map(x => {
+              const cdHtml = !x.done && x.dl ? `<span class="tk-cdn ${cdLevel(x.dl - Date.now())}" data-dl="${x.dl}">${fmtMsLeft(x.dl - Date.now())}</span>` : '';
+              return `
+                <div class="tk-grp-row" style="${x.done ? 'opacity:.65' : ''}">
+                  <button class="tt-sq-chk${x.done ? ' done' : ''}" data-act="todo" data-id="${esc(x.id)}" data-lid="${esc(x.listId || '')}" title="${x.done ? '取消完成' : '完成'}">${x.done ? ic('check', 'ic-sm') : ''}</button>
+                  <div class="sp ell">
+                    <div style="font-weight:700" class="ell${x.done ? ' done-txt' : ''}">${esc(x.text)}</div>
+                    <div class="xs dim ell">
+                      ${[x.listTitle, x.taskType, x.priority ? `優先：${prioLabel[x.priority]}` : '', x.tag, x.notes].filter(Boolean).map(esc).join(' · ')}
+                    </div>
+                  </div>
+                  ${cdHtml}
+                  ${x.due ? `<span class="xs num ${!x.done && x.due < t ? 'bad' : 'dim'}">${esc(fmtSlashDate(x.due))}</span>` : ''}
+                  ${!x.done ? `<button class="btn-sec" style="height:26px;padding:0 8px" data-act="focusTask" data-id="${esc(x.text)}" title="用番茄鐘專注">${ic('clock', 'ic-sm')}</button>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `).join('') || '<div class="dim sm" style="padding:28px;text-align:center">目前沒有符合條件的待辦任務</div>'}
+      </div>
+    `;
 
     return `
       <div class="page-head">
         <div>
-          <h1>待辦清單</h1>
-          <p>${G.connected ? '即時同步 Google Tasks 所有分類清單，支援新增清單' : '本機待辦模式（可於動態島設定連接 Google Tasks）'}</p>
+          <h1>待辦任務</h1>
+          <p>${lateAll.length ? `已逾期 ${lateAll.length} 項、` : ''}今日到期 ${todayAll.length} 項・共 ${openAll.length} 項進行中${G.connected ? '（已同步 Google Tasks）' : ''}</p>
+        </div>
+        <div class="row">
+          <button class="btn-sec" data-act="modal" data-id="tasklist">${ic('plus', 'ic-sm')}新增清單</button>
+          <button class="btn-pri" data-act="modal" data-id="task">${ic('plus', 'ic-sm')}新增任務</button>
         </div>
       </div>
 
-      <div class="tt-task-layout">
-        <!-- 左欄：Google Tasks 分類清單 + 新增清單 -->
-        <aside class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px">
-          <div class="tt-list-nav" style="flex:1">
-            <button class="tt-list-item${UI.taskList === 'all' ? ' on' : ''}" data-act="taskList" data-id="all">
-              ${ic('tasks', 'ic-sm')}<span class="sp">全部清單</span><span class="xs dim num">${openAll.length || ''}</span>
-            </button>
+      <!-- Image 2 風格頂部膠囊分類與篩選列 -->
+      <div class="tk-top-bar">
+        <div class="tk-view-seg">
+          <button class="${UI.taskView === 'table' ? 'on' : ''}" data-act="taskView" data-id="table">表格</button>
+          <button class="${UI.taskView === 'list' ? 'on' : ''}" data-act="taskView" data-id="list">清單</button>
+        </div>
 
-            <div class="tt-list-sec">我的清單（${lists.length}）</div>
-            ${lists.map((l, idx) => {
-              const cnt = openAll.filter(x => x.listId === l.id).length;
-              return `<button class="tt-list-item${UI.taskList === l.id ? ' on' : ''}" data-act="taskList" data-id="${esc(l.id)}">
-                <span class="leg-dot" style="background:${dotColors[idx % dotColors.length]}"></span>
-                <span class="sp ell">${esc(l.title)}</span>
-                <span class="xs dim num">${cnt || ''}</span>
-              </button>`;
-            }).join('')}
-          </div>
-          <button class="btn-sec" style="width:100%;justify-content:center" data-act="modal" data-id="tasklist">${ic('plus', 'ic-sm')}新增清單</button>
-        </aside>
+        <div class="tk-pill-bar" style="margin-bottom:0">
+          <button class="tk-pill-chip${!UI.taskLateOnly && UI.taskTime === 'all' ? ' on' : ''}" data-act="taskTime" data-id="all">全部 <span class="num">${cntAll}</span></button>
+          <button class="tk-pill-chip${!UI.taskLateOnly && UI.taskTime === 'today' ? ' on' : ''}" data-act="taskTime" data-id="today">今天 <span class="num">${cntToday}</span></button>
+          <button class="tk-pill-chip${!UI.taskLateOnly && UI.taskTime === 'week7' ? ' on' : ''}" data-act="taskTime" data-id="week7">未來 7 天 <span class="num">${cntWeek7}</span></button>
+          <button class="tk-pill-chip${!UI.taskLateOnly && UI.taskTime === 'done' ? ' on' : ''}" data-act="taskTime" data-id="done">已完成 <span class="num">${cntDone}</span></button>
+        </div>
 
-        <!-- 中欄：頂部膠囊篩選（全部 / 今天 / 未來 7 天 / 已完成）+ 任務列表 -->
-        <section class="card" style="min-height:520px">
-          <div class="card-head" style="margin-bottom:10px">
-            <h2>${esc(title)}</h2>
-            <span class="xs dim num">${openList.length} 項進行中</span>
-          </div>
+        <select class="tk-pill-sel" data-tkfilter="list" title="篩選清單">
+          <option value="all" ${UI.taskList === 'all' ? 'selected' : ''}>全部清單 (${lists.length})</option>
+          ${lists.map(l => `<option value="${esc(l.id)}" ${UI.taskList === l.id ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}
+        </select>
 
-          <div class="tk-pill-bar">
-            <button class="tk-pill-chip${UI.taskTime === 'all' ? ' on' : ''}" data-act="taskTime" data-id="all">全部 <span class="num">${cntAll}</span></button>
-            <button class="tk-pill-chip${UI.taskTime === 'today' ? ' on' : ''}" data-act="taskTime" data-id="today">今天 <span class="num">${cntToday}</span></button>
-            <button class="tk-pill-chip${UI.taskTime === 'week7' ? ' on' : ''}" data-act="taskTime" data-id="week7">未來 7 天 <span class="num">${cntWeek7}</span></button>
-            <button class="tk-pill-chip${UI.taskTime === 'done' ? ' on' : ''}" data-act="taskTime" data-id="done">已完成 <span class="num">${cntDone}</span></button>
-          </div>
+        <select class="tk-pill-sel" data-tkfilter="prio" title="篩選優先順序">
+          <option value="all" ${UI.taskPrio === 'all' ? 'selected' : ''}>全部優先</option>
+          <option value="high" ${UI.taskPrio === 'high' ? 'selected' : ''}>優先：高</option>
+          <option value="med" ${UI.taskPrio === 'med' ? 'selected' : ''}>優先：中</option>
+          <option value="low" ${UI.taskPrio === 'low' ? 'selected' : ''}>優先：低</option>
+        </select>
 
-          ${UI.taskTime !== 'done' ? `
-            <form id="ttTaskAddForm" class="row" style="margin-bottom:12px">
-              <input id="ttTaskIn" class="journal-in" placeholder="＋ 添加任務到「${esc(title)}」（Enter）" autocomplete="off">
-              <input id="ttTaskDate" type="date" class="btn-sec" style="width:132px" value="${UI.taskTime === 'today' ? t : ''}">
-              <button type="submit" class="btn-pri sm">新增</button>
-            </form>
-          ` : ''}
+        <select class="tk-pill-sel" data-tkfilter="type" title="篩選任務類型">
+          <option value="all" ${UI.taskType === 'all' ? 'selected' : ''}>全部類型</option>
+          ${allTypes.map(tp => `<option value="${esc(tp)}" ${UI.taskType === tp ? 'selected' : ''}>${esc(tp)}</option>`).join('')}
+        </select>
 
-          <div>
-            ${openList.map(x => {
-              const cdHtml = x.dl ? `<span class="tk-cdn ${cdLevel(x.dl - Date.now())}" data-dl="${x.dl}">${fmtMsLeft(x.dl - Date.now())}</span>` : '';
-              return `
-              <div class="tt-task-row${selTask && selTask.id === x.id ? ' sel' : ''}" data-act="taskSel" data-id="${esc(x.id)}">
-                <button class="tt-sq-chk" data-act="todo" data-id="${esc(x.id)}" data-lid="${esc(x.listId || '')}" title="完成"></button>
-                <div class="sp ell">
-                  <div style="font-weight:600" class="ell">${esc(x.text)}</div>
-                  ${x.due ? `<div class="xs ${x.due < t ? 'bad' : 'dim'} num">${esc(x.due)}${x.dueTime ? ' ' + esc(x.dueTime) : ''}</div>` : ''}
-                </div>
-                ${cdHtml}
-                <button class="btn-sec" style="height:26px;padding:0 8px" data-act="focusTask" data-id="${esc(x.text)}" title="用番茄鐘做這項">${ic('clock', 'ic-sm')}</button>
-              </div>
-            `;
-            }).join('') || (UI.taskList !== 'done' ? '<div class="dim sm" style="padding:16px 4px">這個清單目前沒有未完成任務</div>' : '')}
-          </div>
+        <select class="tk-pill-sel" data-tkfilter="sort" title="排序方式">
+          <option value="due" ${UI.taskSort === 'due' ? 'selected' : ''}>依到期日</option>
+          <option value="status" ${UI.taskSort === 'status' ? 'selected' : ''}>依狀態</option>
+          <option value="prio" ${UI.taskSort === 'prio' ? 'selected' : ''}>依優先順序</option>
+          <option value="title" ${UI.taskSort === 'title' ? 'selected' : ''}>依名稱</option>
+        </select>
 
-          ${doneList.length ? `
-            <div style="margin-top:14px">
-              <button class="tt-group-head" data-act="toggleTaskDone">
-                <span>${UI.taskDoneOpen ? '▾' : '▸'}</span>
-                <span>已完成</span>
-                <span class="num">${doneList.length}</span>
-              </button>
-              ${UI.taskDoneOpen ? doneList.slice(0, 30).map(x => `
-                <div class="tt-task-row${selTask && selTask.id === x.id ? ' sel' : ''}" data-act="taskSel" data-id="${esc(x.id)}" style="opacity:.65">
-                  <button class="tt-sq-chk done" data-act="todo" data-id="${esc(x.id)}" data-lid="${esc(x.listId || '')}" title="取消完成">${ic('check', 'ic-sm')}</button>
-                  <span class="sp ell done-txt">${esc(x.text)}</span>
-                </div>
-              `).join('') : ''}
-            </div>
-          ` : ''}
-        </section>
-
-        <!-- 右欄：任務詳情 -->
-        <aside class="card" style="min-height:520px">
-          ${selTask ? `
-            <div class="card-head">
-              <h2>任務詳情</h2>
-              <span class="xs dim">${esc(selTask.listTitle || '待辦')}</span>
-            </div>
-            <div style="font-size:17px;font-weight:800;margin-bottom:10px" class="${selTask.done ? 'done-txt' : ''}">${esc(selTask.text)}</div>
-            <div class="grid" style="gap:10px;margin-bottom:14px">
-              <div class="row xs dim"><span>狀態</span><span class="sp"></span><b style="color:${selTask.done ? 'var(--good)' : 'var(--ink)'}">${selTask.done ? '已完成' : '進行中'}</b></div>
-              <div class="row xs dim"><span>到期日</span><span class="sp"></span><b class="num" style="color:var(--ink)">${esc(selTask.due || '無期限')}${selTask.dueTime ? ' ' + esc(selTask.dueTime) : ''}</b></div>
-              ${!selTask.done && selTask.dl ? `<div class="row xs dim"><span>倒數計時</span><span class="sp"></span><span class="tk-cdn ${cdLevel(selTask.dl - Date.now())}" data-dl="${selTask.dl}">${fmtMsLeft(selTask.dl - Date.now())}</span></div>` : ''}
-            </div>
-            <div style="margin-bottom:14px">
-              <div class="row" style="margin-bottom:6px">
-                <span class="xs dim" style="font-weight:700">備註</span>
-                <span class="sp"></span>
-                <button class="btn-sec" style="height:24px;padding:0 9px;font-size:11.5px" data-act="saveTaskNotes" data-id="${esc(selTask.id)}" data-lid="${esc(selTask.listId || '')}">儲存備註</button>
-              </div>
-              <textarea id="taskNotesIn" class="task-notes-area" data-tid="${esc(selTask.id)}" data-lid="${esc(selTask.listId || '')}" placeholder="輸入待辦備註、細節或連結…">${esc(selTask.notes || '')}</textarea>
-            </div>
-            <div class="row">
-              <button class="btn-pri sm sp" data-act="todo" data-id="${esc(selTask.id)}" data-lid="${esc(selTask.listId || '')}">${selTask.done ? '標記為未完成' : '標記完成'}</button>
-              ${!selTask.done ? `<button class="btn-sec" data-act="focusTask" data-id="${esc(selTask.text)}">${ic('clock', 'ic-sm')}專注</button>` : ''}
-            </div>
-          ` : '<div class="dim sm" style="padding:40px 10px;text-align:center">點選左側任一任務檢視詳情</div>'}
-        </aside>
+        <button class="tk-late-btn${UI.taskLateOnly ? ' on' : ''}" data-act="taskLate">僅看逾期${cntLate ? ` (${cntLate})` : ''}</button>
       </div>
+
+      ${UI.taskView === 'list' ? listHtml : tableHtml}
     `;
   }
 
@@ -1737,7 +1915,7 @@
             </thead>
             <tbody>
               <tr class="sheet-add-row">
-                <td><input class="sheet-in" name="date" type="date" value="${t}"></td>
+                <td>${dateBoxHtml({ name: 'date', value: t })}</td>
                 <td><select class="sheet-in" name="type"><option value="expense">支出</option><option value="income">收入</option></select></td>
                 <td><input class="sheet-in" name="note" required placeholder="輸入項目後按 Enter…" autocomplete="off"></td>
                 <td><select class="sheet-in" name="cat">${cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></td>
@@ -2093,7 +2271,7 @@
         <section class="card">
           <div class="card-head"><h2>關於 Focus Island</h2></div>
           <div class="set-row">
-            <div><div style="font-weight:600">Focus Island v0.5.9</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
+            <div><div style="font-weight:600">Focus Island v0.6.0</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
             <button class="btn-sec" data-act="checkUpd">檢查更新</button>
           </div>
           <div class="set-row">
@@ -2175,7 +2353,7 @@
 
         <div class="tt-hm-row">
           <span class="tt-hm-lbl">開始日期</span>
-          <input class="sheet-in" name="startDate" type="date" value="${esc(s.startDate)}">
+          ${dateBoxHtml({ name: 'startDate', value: s.startDate })}
         </div>
 
         <div class="tt-hm-row">
@@ -2299,7 +2477,7 @@
             <label class="field">金額<input name="amt" type="number" min="1" required placeholder="150"></label>
             <label class="field">分類<select name="cat">${Object.keys(DB.budgets).map(c => `<option value="${c}">${c}</option>`).join('')}</select></label>
           </div>
-          <label class="field">日期<input name="date" type="date" value="${UI.moneyDay || todayStr()}"></label>
+          <label class="field">日期${dateBoxHtml({ name: 'date', value: UI.moneyDay || todayStr() })}</label>
           <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">儲存記帳</button></div>
         </form>
       `;
@@ -2363,7 +2541,7 @@
         <form id="modalForm" data-mtype="streak" class="grid">
           <label class="field">項目名稱<input name="name" required placeholder="例如：不喝含糖飲料 / 早睡不熬夜"></label>
           <div class="grid g-2">
-            <label class="field">開始日期<input name="since" type="date" value="${todayStr()}" required></label>
+            <label class="field">開始日期${dateBoxHtml({ name: 'since', value: todayStr(), required: true })}</label>
             <label class="field">目標天數<input name="goal" type="number" min="1" value="30" required></label>
           </div>
           <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">新增紀錄</button></div>
@@ -2376,6 +2554,29 @@
           <label class="field">清單名稱<input name="title" required placeholder="例如：工作 / 課業 / 採購清單"></label>
           <div class="xs dim">${G.connected ? '將同步建立至你的 Google Tasks 帳號' : '將於本機建立新的待辦清單分類'}</div>
           <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">建立清單</button></div>
+        </form>
+      `;
+    } else if (type === 'task') {
+      const lists = G.connected ? G.taskLists : localTaskLists;
+      const types = DB.taskTypes || ['工作', '學業', '雜事', '生活'];
+      card.innerHTML = `
+        <h2 style="font-size:17px">新增待辦任務</h2>
+        <form id="modalForm" data-mtype="task" class="grid">
+          <label class="field">任務名稱<input name="title" required placeholder="例如：工作紀錄 / 準備面試"></label>
+          <div class="grid g-2">
+            <label class="field">狀態<select name="status"><option value="todo">● 未開始</option><option value="doing">● 進行中</option></select></label>
+            <label class="field">到期日（可留空）${dateBoxHtml({ name: 'due', value: UI.taskTime === 'today' ? todayStr() : '' })}</label>
+          </div>
+          <div class="grid g-2">
+            <label class="field">優先順序（選填）<select name="priority"><option value="">—</option><option value="high">高</option><option value="med">中</option><option value="low">低</option></select></label>
+            <label class="field">任務類型（選填）<select name="taskType"><option value="">—</option>${types.map(tp => `<option value="${esc(tp)}">${esc(tp)}</option>`).join('')}</select></label>
+          </div>
+          <div class="grid g-2">
+            <label class="field">所屬清單<select name="listId">${lists.map(l => `<option value="${esc(l.id)}" ${UI.taskList === l.id ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}</select></label>
+            <label class="field">選取標籤（選填）<input name="tag" placeholder="例如：雜事 / 學業 / 師訓"></label>
+          </div>
+          <label class="field">說明（選填）<input name="notes" placeholder="補充細節或 [HH:MM] 時間標記…"></label>
+          <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">建立任務</button></div>
         </form>
       `;
     }
@@ -2404,7 +2605,7 @@
     if (fd.has('goal')) habitModalState.goal = Math.max(1, +fd.get('goal') || 1);
     if (fd.has('unit')) habitModalState.unit = String(fd.get('unit') || '');
     if (fd.has('step')) habitModalState.step = Math.max(1, +fd.get('step') || 1);
-    habitModalState.startDate = String(fd.get('startDate') ?? habitModalState.startDate);
+    habitModalState.startDate = parseSlashDate(fd.get('startDate')) || habitModalState.startDate;
     habitModalState.targetDays = String(fd.get('targetDays') ?? habitModalState.targetDays);
     habitModalState.group = String(fd.get('group') ?? habitModalState.group);
     habitModalState.color = String(fd.get('color') ?? habitModalState.color);
@@ -2416,6 +2617,19 @@
 
   /* ---------- Event Delegation ---------- */
   document.addEventListener('click', async e => {
+    const dpBtn = e.target.closest('[data-datepicker]');
+    if (dpBtn) {
+      const box = dpBtn.closest('.fi-date-box');
+      const nat = box?.querySelector('.fi-date-native');
+      const txt = box?.querySelector('.fi-date-txt');
+      if (nat) {
+        const parsed = parseSlashDate(txt?.value);
+        if (parsed) nat.value = parsed;
+        try { nat.showPicker(); } catch { nat.click(); }
+      }
+      return;
+    }
+
     const ctx = $('#habCtxMenu');
     if (ctx && !ctx.hidden && !e.target.closest('#habCtxMenu')) ctx.hidden = true;
 
@@ -2708,21 +2922,53 @@
         render();
         break;
       }
+      case 'taskView': UI.taskView = id || 'table'; render(); break;
+      case 'taskTime': UI.taskTime = id || 'all'; UI.taskLateOnly = false; render(); break;
+      case 'taskLate': UI.taskLateOnly = !UI.taskLateOnly; render(); break;
       case 'taskList': UI.taskList = id; UI.taskSel = ''; render(); break;
       case 'taskSel': UI.taskSel = id; render(); break;
       case 'toggleTaskDone': UI.taskDoneOpen = !UI.taskDoneOpen; render(); break;
+      case 'tkAddInline': {
+        await addInlineTaskRow();
+        break;
+      }
+      case 'delTask': {
+        const lid = el.dataset.lid || '';
+        if (G.connected) {
+          const t = G.tasks.find(x => x.id === id);
+          if (t) {
+            G.tasks = G.tasks.filter(x => x.id !== id);
+            render();
+            invoke('google_delete_task', { listId: lid || t.list_id, taskId: t.id })
+              .then(() => showToast('已刪除任務'))
+              .catch(err => { G.tasks.unshift(t); showToast('刪除失敗：' + err); render(); });
+          }
+        } else {
+          localTodos = localTodos.filter(x => x.id !== id);
+          saveLocalTodos();
+          showToast('已刪除任務');
+          render();
+        }
+        break;
+      }
       case 'todo': {
         const lid = el.dataset.lid || '';
         if (G.connected) {
           const t = G.tasks.find(x => x.id === id);
           if (t) {
             t.done = !t.done;
+            setTaskMeta(t.id, { status: t.done ? 'done' : 'todo' });
             render();
             invoke('google_toggle_task', { listId: lid || t.list_id, taskId: t.id, done: t.done }).catch(() => { t.done = !t.done; render(); });
           }
         } else {
           const t = localTodos.find(x => x.id === id);
-          if (t) { t.done = !t.done; saveLocalTodos(); render(); }
+          if (t) {
+            t.done = !t.done;
+            setTaskMeta(t.id, { status: t.done ? 'done' : 'todo' });
+            saveLocalTodos();
+            render();
+          }
         }
         break;
       }
@@ -2752,20 +2998,20 @@
       case 'newSticky': {
         const n = { id: uid(), title: '', content: '', color: 'yellow', updatedAt: Date.now() };
         stickies.unshift(n);
-        saveStickies();
+        saveStickies(true);
         render();
         break;
       }
       case 'stickyColor': {
         const [nid, ck] = id.split('|');
         const n = stickies.find(x => x.id === nid);
-        if (n) { n.color = ck; saveStickies(); render(); }
+        if (n) { n.color = ck; saveStickies(true); render(); }
         break;
       }
       case 'delSticky': {
         stickies = stickies.filter(x => x.id !== id);
         if (!stickies.length) stickies.push({ id: uid(), title: '隨手記', content: '', color: 'yellow', updatedAt: Date.now() });
-        saveStickies();
+        saveStickies(true);
         render();
         break;
       }
@@ -2944,6 +3190,230 @@
       showToast('已儲存設定');
       return;
     }
+
+    // Sync hidden native <input type="date"> into visible YYYY/MM/DD text box
+    if (e.target.classList.contains('fi-date-native')) {
+      const box = e.target.closest('.fi-date-box');
+      const txt = box?.querySelector('.fi-date-txt');
+      if (txt) {
+        txt.value = fmtSlashDate(e.target.value);
+        txt.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return;
+    }
+
+    // Top bar filter dropdowns (Image 2 style)
+    if (e.target.dataset.tkfilter) {
+      const f = e.target.dataset.tkfilter;
+      const v = e.target.value;
+      if (f === 'list') UI.taskList = v;
+      else if (f === 'prio') UI.taskPrio = v;
+      else if (f === 'type') UI.taskType = v;
+      else if (f === 'sort') UI.taskSort = v;
+      render();
+      return;
+    }
+
+    // Notion Spreadsheet inline cell editing (every column optional!)
+    if (e.target.dataset.tkfield) {
+      const field = e.target.dataset.tkfield;
+      const tid = e.target.dataset.id;
+      const lid = e.target.dataset.lid || '';
+      const val = e.target.value;
+
+      if (field === 'status') {
+        const isDone = val === 'done';
+        setTaskMeta(tid, { status: val });
+        if (G.connected) {
+          const t = G.tasks.find(x => x.id === tid);
+          if (t && t.done !== isDone) {
+            t.done = isDone;
+            invoke('google_toggle_task', { listId: lid || t.list_id, taskId: t.id, done: isDone }).catch(() => {});
+          }
+        } else {
+          const t = localTodos.find(x => x.id === tid);
+          if (t && t.done !== isDone) { t.done = isDone; saveLocalTodos(); }
+        }
+        render();
+        return;
+      }
+
+      if (field === 'priority') {
+        setTaskMeta(tid, { priority: val });
+        render();
+        return;
+      }
+
+      if (field === 'taskType') {
+        if (val === '__new__') {
+          const custom = window.prompt('輸入新的任務類型名稱（例如：運動、研究、家事）：');
+          const clean = String(custom || '').trim();
+          if (clean) {
+            if (!DB.taskTypes.includes(clean)) DB.taskTypes.push(clean);
+            setTaskMeta(tid, { taskType: clean });
+          }
+          render();
+          return;
+        }
+        setTaskMeta(tid, { taskType: val });
+        render();
+        return;
+      }
+
+      if (field === 'tag') {
+        setTaskMeta(tid, { tag: val.trim() });
+        e.target.classList.toggle('has-val', !!val.trim());
+        return;
+      }
+
+      if (field === 'title') {
+        const clean = val.trim();
+        if (!clean) return;
+        if (G.connected) {
+          const t = G.tasks.find(x => x.id === tid);
+          if (t) {
+            t.title = clean;
+            invoke('google_update_task', { listId: lid || t.list_id, taskId: tid, title: clean }).catch(err => showToast('更新標題失敗：' + err));
+          }
+        } else {
+          const t = localTodos.find(x => x.id === tid);
+          if (t) { t.text = clean; saveLocalTodos(); }
+        }
+        return;
+      }
+
+      if (field === 'due') {
+        const trimmed = val.trim();
+        const parsed = trimmed ? parseSlashDate(trimmed) : '';
+        if (trimmed && !parsed) {
+          showToast('日期格式請輸入 YYYY/MM/DD（例如 2026/05/09）');
+          return;
+        }
+        e.target.value = fmtSlashDate(parsed);
+        const nat = e.target.closest('.fi-date-box')?.querySelector('.fi-date-native');
+        if (nat) nat.value = parsed;
+        if (G.connected) {
+          const t = G.tasks.find(x => x.id === tid);
+          if (t) {
+            t.due = parsed;
+            invoke('google_update_task', {
+              listId: lid || t.list_id,
+              taskId: tid,
+              dueDate: parsed || null,
+              clearDue: !parsed
+            }).catch(err => showToast('更新到期日失敗：' + err));
+          }
+        } else {
+          const t = localTodos.find(x => x.id === tid);
+          if (t) { t.due = parsed; saveLocalTodos(); }
+        }
+        render();
+        return;
+      }
+
+      if (field === 'notes') {
+        if (G.connected) {
+          const t = G.tasks.find(x => x.id === tid);
+          if (t) {
+            t.notes = val;
+            invoke('google_update_task_notes', { listId: lid || t.list_id, taskId: tid, notes: val }).catch(err => showToast('更新說明失敗：' + err));
+          }
+        } else {
+          const t = localTodos.find(x => x.id === tid);
+          if (t) { t.notes = val; saveLocalTodos(); }
+        }
+        return;
+      }
+    }
+  });
+
+  async function createTaskFromFields({ title, status = 'todo', due = '', priority = '', taskType = '', tag = '', notes = '', listId = '' }) {
+    const text = String(title || '').trim();
+    if (!text) return false;
+    const dueNorm = parseSlashDate(due) || '';
+    const isCustomList = listId && listId !== 'all';
+    const metaPatch = { status, priority, taskType, tag: String(tag || '').trim() };
+
+    if (G.connected) {
+      const targetList = isCustomList ? listId : (UI.taskList !== 'all' ? UI.taskList : G.defaultListId);
+      try {
+        const created = await invoke('google_add_task', {
+          listId: targetList,
+          title: text,
+          dueDate: dueNorm || null,
+          notes: notes ? String(notes).trim() : null
+        });
+        if (created) {
+          const lObj = G.taskLists.find(l => l.id === targetList);
+          if (lObj) created.list_title = lObj.title;
+          G.tasks.unshift(created);
+          setTaskMeta(created.id, metaPatch);
+        }
+        showToast(`已新增任務：${text}`);
+      } catch (err) {
+        showToast('新增失敗：' + err);
+        return false;
+      }
+    } else {
+      const lid = isCustomList ? listId : (UI.taskList !== 'all' ? UI.taskList : (localTaskLists[0]?.id || 'inbox'));
+      const lObj = localTaskLists.find(l => l.id === lid);
+      const id = uid();
+      localTodos.unshift({ id, listId: lid, listTitle: lObj?.title || '收集箱', text, due: dueNorm, dueTime: '', notes: String(notes || '').trim(), done: false });
+      saveLocalTodos();
+      setTaskMeta(id, metaPatch);
+      showToast(`已新增任務：${text}`);
+    }
+    render();
+    return true;
+  }
+
+  async function addInlineTaskRow() {
+    const titleEl = $('#ntNewTitle');
+    const title = titleEl?.value.trim();
+    if (!title) { titleEl?.focus(); return; }
+    const ok = await createTaskFromFields({
+      title,
+      status: $('#ntNewStatus')?.value || 'todo',
+      due: $('#ntNewDue')?.value || '',
+      priority: $('#ntNewPrio')?.value || '',
+      taskType: $('#ntNewType')?.value || '',
+      tag: $('#ntNewTag')?.value || '',
+      notes: $('#ntNewNotes')?.value || ''
+    });
+    if (ok) $('#ntNewTitle')?.focus();
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing && e.target.closest('#ntInlineAddRow')) {
+      e.preventDefault();
+      addInlineTaskRow();
+    }
+  });
+
+  document.addEventListener('blur', e => {
+    if (e.target.classList?.contains('fi-date-txt') && !e.target.dataset.tkfield) {
+      const parsed = parseSlashDate(e.target.value);
+      if (parsed) {
+        e.target.value = fmtSlashDate(parsed);
+        const nat = e.target.closest('.fi-date-box')?.querySelector('.fi-date-native');
+        if (nat) nat.value = parsed;
+      }
+    }
+  }, true);
+
+  document.addEventListener('compositionstart', e => {
+    if (e.target?.dataset?.stitle || e.target?.dataset?.sbody) stickyComposing = true;
+  });
+  document.addEventListener('compositionend', e => {
+    if (e.target?.dataset?.stitle) {
+      stickyComposing = false;
+      const n = stickies.find(x => x.id === e.target.dataset.stitle);
+      if (n) { n.title = e.target.value; n.updatedAt = Date.now(); saveStickies(false); }
+    } else if (e.target?.dataset?.sbody) {
+      stickyComposing = false;
+      const n = stickies.find(x => x.id === e.target.dataset.sbody);
+      if (n) { n.content = e.target.value; n.updatedAt = Date.now(); saveStickies(false); }
+    }
   });
 
   document.addEventListener('input', e => {
@@ -2977,13 +3447,15 @@
       return;
     }
     if (e.target.dataset.stitle) {
+      if (stickyComposing || e.isComposing) return;
       const n = stickies.find(x => x.id === e.target.dataset.stitle);
-      if (n) { n.title = e.target.value; n.updatedAt = Date.now(); saveStickies(); }
+      if (n) { n.title = e.target.value; n.updatedAt = Date.now(); saveStickies(false); }
       return;
     }
     if (e.target.dataset.sbody) {
+      if (stickyComposing || e.isComposing) return;
       const n = stickies.find(x => x.id === e.target.dataset.sbody);
-      if (n) { n.content = e.target.value; n.updatedAt = Date.now(); saveStickies(); }
+      if (n) { n.content = e.target.value; n.updatedAt = Date.now(); saveStickies(false); }
       return;
     }
     if (e.target.dataset.range === 'sleep') {
@@ -3120,7 +3592,7 @@
       const note = String(fd.get('note') || '').trim();
       const amt = Math.max(1, +fd.get('amt') || 0);
       if (!note || !amt) return;
-      const date = String(fd.get('date') || todayStr());
+      const date = parseSlashDate(fd.get('date')) || todayStr();
       const type = String(fd.get('type') || 'expense');
       const cat = String(fd.get('cat') || '其他');
       const pay = String(fd.get('pay') || '現金');
@@ -3257,7 +3729,7 @@
           note: String(fd.get('note')).trim(),
           amt: Math.max(1, +fd.get('amt') || 0),
           cat: String(fd.get('cat') || '購物'),
-          date: String(fd.get('date') || todayStr())
+          date: parseSlashDate(fd.get('date')) || todayStr()
         });
         saveDB();
         showToast('已記錄花費');
@@ -3312,7 +3784,7 @@
           DB.streaks.push({
             id: uid(),
             name,
-            since: String(fd.get('since') || todayStr()),
+            since: parseSlashDate(fd.get('since')) || todayStr(),
             goal: Math.max(1, parseInt(fd.get('goal'), 10) || 30)
           });
           saveDB();
@@ -3340,6 +3812,17 @@
             showToast(`已建立清單「${title}」`);
           }
         }
+      } else if (type === 'task') {
+        await createTaskFromFields({
+          title: fd.get('title'),
+          status: String(fd.get('status') || 'todo'),
+          due: String(fd.get('due') || ''),
+          priority: String(fd.get('priority') || ''),
+          taskType: String(fd.get('taskType') || ''),
+          tag: String(fd.get('tag') || ''),
+          notes: String(fd.get('notes') || ''),
+          listId: String(fd.get('listId') || '')
+        });
       }
       closeModal();
       render();
@@ -3553,9 +4036,23 @@
   });
   listen('island-notify-clear', () => { dashNotifs = []; dashSnzOpen = false; renderDashNotify(); });
 
-  listen('sticky-updated', () => {
+  listen('sticky-updated', ev => {
+    if (ev.payload === 'dashboard') return;
     stickies = loadStickies();
-    if (UI.view === 'notes') render();
+    if (UI.view !== 'notes') return;
+    const ae = document.activeElement;
+    const editingSticky = stickyComposing || !!(ae && (ae.dataset?.stitle || ae.dataset?.sbody));
+    if (editingSticky) {
+      // Update only non-focused sticky inputs in place without destroying cursor/IME
+      for (const n of stickies) {
+        const tEl = document.querySelector(`[data-stitle="${CSS.escape(n.id)}"]`);
+        const bEl = document.querySelector(`[data-sbody="${CSS.escape(n.id)}"]`);
+        if (tEl && tEl !== ae) tEl.value = n.title || '';
+        if (bEl && bEl !== ae) bEl.value = n.content || '';
+      }
+      return;
+    }
+    render();
   });
 
   listen('mode-changed', ev => {
