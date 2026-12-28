@@ -507,6 +507,7 @@ pub fn run() {
             google::google_update_task_notes,
             google::google_update_task,
             google::google_delete_task,
+            google::google_move_task_to_list,
             google::google_log_pomo,
             google::open_external_url,
             win_notify::win_notif_list,

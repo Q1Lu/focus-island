@@ -232,10 +232,91 @@
     }
   }
 
-  let localTaskLists = jget('fi_local_tasklists', [{ id: 'inbox', title: '收集箱' }]);
+  let localTaskLists = jget('fi_local_tasklists', [
+    { id: 'misc', title: '雜事' },
+    { id: 'study', title: '學習' },
+    { id: 'want', title: '想做的事' }
+  ]);
   const saveLocalTaskLists = () => jset('fi_local_tasklists', localTaskLists);
   if (!DB.taskMeta || typeof DB.taskMeta !== 'object') DB.taskMeta = {};
-  if (!Array.isArray(DB.taskTypes) || !DB.taskTypes.length) DB.taskTypes = ['工作', '學業', '雜事', '生活'];
+  if (!Array.isArray(DB.moneyTypes) || !DB.moneyTypes.length) {
+    DB.moneyTypes = [
+      { id: 'expense', label: '支出', color: '#fb923c' },
+      { id: 'income', label: '收入', color: '#34d399' }
+    ];
+  }
+  if (!Array.isArray(DB.moneyPays) || !DB.moneyPays.length) {
+    DB.moneyPays = ['現金', '信用卡', 'LINE Pay', 'Apple Pay', '轉帳'];
+  }
+  if (!Array.isArray(DB.habitGroups) || !DB.habitGroups.length) {
+    DB.habitGroups = ['早上', '下午', '晚上', '其他'];
+  }
+  const CUSTOM_PALETTE = ['#a78bfa', '#60a5fa', '#34d399', '#fb923c', '#f472b6', '#facc15', '#38bdf8'];
+  const getMoneyTypes = () => DB.moneyTypes;
+  const findMoneyType = id => DB.moneyTypes.find(t => t.id === id || t.label === id) || DB.moneyTypes[0];
+  const getMoneyPays = () => DB.moneyPays;
+  const getHabitGroups = () => DB.habitGroups;
+  const getTaskTypeLists = () => (G.connected ? G.taskLists : localTaskLists);
+  function addCustomMoneyCat(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    if (!DB.budgets[clean]) {
+      const color = CUSTOM_PALETTE[Object.keys(DB.budgets).length % CUSTOM_PALETTE.length];
+      DB.budgets[clean] = { limit: 2000, color };
+      saveDB();
+    }
+    return clean;
+  }
+  function addCustomMoneyPay(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    if (!DB.moneyPays.includes(clean)) {
+      DB.moneyPays.push(clean);
+      saveDB();
+    }
+    return clean;
+  }
+  function addCustomMoneyType(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return null;
+    let found = DB.moneyTypes.find(t => t.label === clean || t.id === clean);
+    if (!found) {
+      found = { id: 'custom_' + uid(), label: clean, color: CUSTOM_PALETTE[DB.moneyTypes.length % CUSTOM_PALETTE.length] };
+      DB.moneyTypes.push(found);
+      saveDB();
+    }
+    return found;
+  }
+  function addCustomHabitGroup(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    if (!DB.habitGroups.includes(clean)) {
+      DB.habitGroups.push(clean);
+      saveDB();
+    }
+    return clean;
+  }
+  async function createTaskTypeList(title) {
+    const clean = String(title || '').trim();
+    if (!clean) return null;
+    if (G.connected) {
+      const existing = G.taskLists.find(l => l.title === clean);
+      if (existing) return existing;
+      const created = await invoke('google_create_task_list', { title: clean });
+      if (created && created.id) {
+        G.taskLists.push(created);
+        return created;
+      }
+      return null;
+    } else {
+      const existing = localTaskLists.find(l => l.title === clean);
+      if (existing) return existing;
+      const nl = { id: uid(), title: clean };
+      localTaskLists.push(nl);
+      saveLocalTaskLists();
+      return nl;
+    }
+  }
 
   /* ---------- UI View State ---------- */
   const UI = {
@@ -244,10 +325,9 @@
     habitView: 'list', // 'list' (TickTick) | 'heatmap' (FocusHero)
     habitSel: '',
     taskView: 'table', // 'table' (Notion Spreadsheet default) | 'list' (Grouped list)
-    taskList: 'all', // 'all' | listId
+    taskList: 'all', // 'all' | listId (unified Google Tasks list = 任務類型)
     taskTime: 'all', // 'all' | 'today' | 'week7' | 'done'
     taskPrio: 'all', // 'all' | 'high' | 'med' | 'low'
-    taskType: 'all', // 'all' | custom type
     taskSort: 'due', // 'due' | 'status' | 'prio' | 'title'
     taskLateOnly: false,
     taskSel: '',
@@ -1047,12 +1127,14 @@
     DB.taskMeta[id] = Object.assign({}, DB.taskMeta[id] || {}, patch);
     saveDB();
   }
-  function taskTypeColorClass(t) {
-    if (!t) return '';
-    const idx = DB.taskTypes.indexOf(t);
+  function taskTypeColorClass(listIdOrTitle) {
+    if (!listIdOrTitle) return '';
+    const lists = getTaskTypeLists();
+    const idx = lists.findIndex(l => l.id === listIdOrTitle || l.title === listIdOrTitle);
     if (idx >= 0) return `t-${idx % 6}`;
     let h = 0;
-    for (let i = 0; i < t.length; i++) h = ((h << 5) - h + t.charCodeAt(i)) | 0;
+    const s = String(listIdOrTitle);
+    for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
     return `t-${Math.abs(h) % 6}`;
   }
 
@@ -1060,6 +1142,8 @@
     const t = todayStr();
     const tmr = addDays(t, 1);
     const w7 = addDays(t, 7);
+    const lists = getTaskTypeLists();
+    const listNameMap = new Map(lists.map(l => [l.id, l.title]));
     const all = getAllTasks().map(x => {
       const m = getTaskMeta(x.id);
       const status = x.done ? 'done' : (m.status === 'doing' ? 'doing' : 'todo');
@@ -1067,22 +1151,21 @@
         ...x,
         status,
         priority: m.priority || '',
-        taskType: m.taskType || '',
+        listTitle: x.listTitle || listNameMap.get(x.listId) || '',
         tag: m.tag || ''
       };
     });
-    const lists = G.connected ? G.taskLists : localTaskLists;
     if (['today', 'week7', 'done'].includes(UI.taskList)) UI.taskList = 'all';
 
-    // Collect all known task types (defaults + any custom used)
-    const allTypes = [...new Set([...(DB.taskTypes || ['工作', '學業', '雜事', '生活']), ...all.map(x => x.taskType).filter(Boolean)])];
+    // Collect previously used tags for quick autocomplete suggestions
+    const usedTags = [...new Set(all.map(x => x.tag).filter(Boolean))];
 
     // Summary stats across all tasks (Image 2 subtitle style)
     const openAll = all.filter(x => !x.done);
     const lateAll = openAll.filter(x => x.due && x.due < t);
     const todayAll = openAll.filter(x => x.due === t);
 
-    // Filter by list first for pill counts
+    // Scope by selected Task Type (Google Tasks list)
     const listScoped = UI.taskList === 'all' ? all : all.filter(x => x.listId === UI.taskList);
     const openScoped = listScoped.filter(x => !x.done);
     const doneScoped = listScoped.filter(x => x.done);
@@ -1093,7 +1176,7 @@
     const cntDone = doneScoped.length;
     const cntLate = openScoped.filter(x => x.due && x.due < t).length;
 
-    // Apply time filter (default = 'all', showing all tasks like Notion!)
+    // Apply time filter (default = 'all')
     let rows = listScoped;
     if (UI.taskLateOnly) {
       rows = openScoped.filter(x => x.due && x.due < t);
@@ -1105,9 +1188,8 @@
       rows = doneScoped;
     }
 
-    // Apply priority & type filters
+    // Apply priority filter
     if (UI.taskPrio !== 'all') rows = rows.filter(x => x.priority === UI.taskPrio);
-    if (UI.taskType !== 'all') rows = rows.filter(x => x.taskType === UI.taskType);
 
     // Sort rows
     const prioRank = { high: 0, med: 1, low: 2, '': 3 };
@@ -1122,7 +1204,6 @@
       } else if (UI.taskSort === 'title') {
         return a.text.localeCompare(b.text, 'zh-Hant');
       }
-      // Default: open before done, then earliest due date
       if (a.done !== b.done) return a.done ? 1 : -1;
       const ad = a.due || '9999-99-99', bd = b.due || '9999-99-99';
       if (ad !== bd) return ad.localeCompare(bd);
@@ -1130,9 +1211,12 @@
     });
 
     const prioLabel = { high: '高', med: '中', low: '低', '': '' };
-    const statusLabel = { todo: '● 未開始', doing: '● 進行中', done: '● 已完成' };
+    const defaultNewListId = UI.taskList !== 'all' ? UI.taskList : (G.connected ? G.defaultListId : (lists[0]?.id || ''));
 
     const tableHtml = `
+      <datalist id="ntTagDatalist">
+        ${usedTags.map(tg => `<option value="${esc(tg)}"></option>`).join('')}
+      </datalist>
       <div class="nt-sheet-wrap">
         <div class="nt-sheet-scroll">
           <table class="nt-sheet">
@@ -1141,7 +1225,7 @@
               <col style="width:24%">
               <col style="width:152px">
               <col style="width:86px">
-              <col style="width:110px">
+              <col style="width:124px">
               <col style="width:120px">
               <col>
             </colgroup>
@@ -1196,14 +1280,14 @@
                       </select>
                     </td>
                     <td>
-                      <select class="nt-pill-sel ${taskTypeColorClass(x.taskType)}" data-tkfield="taskType" data-id="${tid}" data-lid="${lid}">
-                        <option value="" ${!x.taskType ? 'selected' : ''}>—</option>
-                        ${allTypes.map(tp => `<option value="${esc(tp)}" ${x.taskType === tp ? 'selected' : ''}>${esc(tp)}</option>`).join('')}
+                      <select class="nt-pill-sel ${taskTypeColorClass(x.listId || x.listTitle)}" data-tkfield="listId" data-id="${tid}" data-lid="${lid}">
+                        ${!x.listId ? '<option value="" selected>—</option>' : ''}
+                        ${lists.map(l => `<option value="${esc(l.id)}" ${x.listId === l.id ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}
                         <option value="__new__">＋ 自訂類型…</option>
                       </select>
                     </td>
                     <td>
-                      <input class="nt-tag-in${x.tag ? ' has-val' : ''}" value="${esc(x.tag)}" data-tkfield="tag" data-id="${tid}" data-lid="${lid}" placeholder="選填標籤…">
+                      <input class="nt-tag-in${x.tag ? ' has-val' : ''}" list="ntTagDatalist" value="${esc(x.tag)}" data-tkfield="tag" data-id="${tid}" data-lid="${lid}" placeholder="選填標籤…">
                     </td>
                     <td>
                       <input class="nt-cell-in" value="${esc(x.notes || '')}" data-tkfield="notes" data-id="${tid}" data-lid="${lid}" placeholder="選填說明…">
@@ -1236,12 +1320,12 @@
                   </select>
                 </td>
                 <td>
-                  <select id="ntNewType" class="nt-pill-sel">
-                    <option value="">—</option>
-                    ${allTypes.map(tp => `<option value="${esc(tp)}" ${UI.taskType === tp ? 'selected' : ''}>${esc(tp)}</option>`).join('')}
+                  <select id="ntNewList" class="nt-pill-sel ${taskTypeColorClass(defaultNewListId)}" data-customopt="taskList">
+                    ${lists.map(l => `<option value="${esc(l.id)}" ${defaultNewListId === l.id ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}
+                    <option value="__new__">＋ 自訂類型…</option>
                   </select>
                 </td>
-                <td><input id="ntNewTag" class="nt-tag-in" placeholder="選填…"></td>
+                <td><input id="ntNewTag" class="nt-tag-in" list="ntTagDatalist" placeholder="選填…"></td>
                 <td><input id="ntNewNotes" class="nt-cell-in" placeholder="選填說明…"></td>
               </tr>
             </tbody>
@@ -1273,7 +1357,7 @@
                   <div class="sp ell">
                     <div style="font-weight:700" class="ell${x.done ? ' done-txt' : ''}">${esc(x.text)}</div>
                     <div class="xs dim ell">
-                      ${[x.listTitle, x.taskType, x.priority ? `優先：${prioLabel[x.priority]}` : '', x.tag, x.notes].filter(Boolean).map(esc).join(' · ')}
+                      ${[x.listTitle, x.priority ? `優先：${prioLabel[x.priority]}` : '', x.tag, x.notes].filter(Boolean).map(esc).join(' · ')}
                     </div>
                   </div>
                   ${cdHtml}
@@ -1291,15 +1375,15 @@
       <div class="page-head">
         <div>
           <h1>待辦任務</h1>
-          <p>${lateAll.length ? `已逾期 ${lateAll.length} 項、` : ''}今日到期 ${todayAll.length} 項・共 ${openAll.length} 項進行中${G.connected ? '（已同步 Google Tasks）' : ''}</p>
+          <p>${lateAll.length ? `已逾期 ${lateAll.length} 項、` : ''}今日到期 ${todayAll.length} 項・共 ${openAll.length} 項進行中${G.connected ? '（已同步 Google Tasks 清單）' : ''}</p>
         </div>
         <div class="row">
-          <button class="btn-sec" data-act="modal" data-id="tasklist">${ic('plus', 'ic-sm')}新增清單</button>
+          <button class="btn-sec" data-act="modal" data-id="tasklist">${ic('plus', 'ic-sm')}新增類型 / 清單</button>
           <button class="btn-pri" data-act="modal" data-id="task">${ic('plus', 'ic-sm')}新增任務</button>
         </div>
       </div>
 
-      <!-- Image 2 風格頂部膠囊分類與篩選列 -->
+      <!-- Image 2 風格頂部膠囊分類與篩選列（Google Tasks 清單已整合為任務類型） -->
       <div class="tk-top-bar">
         <div class="tk-view-seg">
           <button class="${UI.taskView === 'table' ? 'on' : ''}" data-act="taskView" data-id="table">表格</button>
@@ -1313,9 +1397,10 @@
           <button class="tk-pill-chip${!UI.taskLateOnly && UI.taskTime === 'done' ? ' on' : ''}" data-act="taskTime" data-id="done">已完成 <span class="num">${cntDone}</span></button>
         </div>
 
-        <select class="tk-pill-sel" data-tkfilter="list" title="篩選清單">
-          <option value="all" ${UI.taskList === 'all' ? 'selected' : ''}>全部清單 (${lists.length})</option>
+        <select class="tk-pill-sel" data-tkfilter="list" title="篩選任務類型（Google Tasks 清單）">
+          <option value="all" ${UI.taskList === 'all' ? 'selected' : ''}>全部類型 (${lists.length})</option>
           ${lists.map(l => `<option value="${esc(l.id)}" ${UI.taskList === l.id ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}
+          <option value="__new__">＋ 自訂類型…</option>
         </select>
 
         <select class="tk-pill-sel" data-tkfilter="prio" title="篩選優先順序">
@@ -1323,11 +1408,6 @@
           <option value="high" ${UI.taskPrio === 'high' ? 'selected' : ''}>優先：高</option>
           <option value="med" ${UI.taskPrio === 'med' ? 'selected' : ''}>優先：中</option>
           <option value="low" ${UI.taskPrio === 'low' ? 'selected' : ''}>優先：低</option>
-        </select>
-
-        <select class="tk-pill-sel" data-tkfilter="type" title="篩選任務類型">
-          <option value="all" ${UI.taskType === 'all' ? 'selected' : ''}>全部類型</option>
-          ${allTypes.map(tp => `<option value="${esc(tp)}" ${UI.taskType === tp ? 'selected' : ''}>${esc(tp)}</option>`).join('')}
         </select>
 
         <select class="tk-pill-sel" data-tkfilter="sort" title="排序方式">
@@ -1414,7 +1494,7 @@
     // Default TickTick List View (Sunday - Saturday 7-day circle check-in)
     const sunday = addDays(t, -parseDate(t).getDay());
     const weekDays = Array.from({ length: 7 }, (_, i) => addDays(sunday, i));
-    const groups = ['早上', '下午', '晚上', '其他'];
+    const groups = [...new Set([...getHabitGroups(), ...DB.habits.map(h => h.group).filter(Boolean)])];
     const activeHabits = DB.habits.filter(h => !h.archived);
     const selHabit = activeHabits.find(h => h.id === UI.habitSel) || activeHabits[0] || null;
 
@@ -1845,6 +1925,8 @@
     const t = todayStr();
     const ym = UI.moneyMonth || t.slice(0, 7);
     const cats = Object.keys(DB.budgets);
+    const mTypes = getMoneyTypes();
+    const mPays = getMoneyPays();
     const monthRows = DB.expenses.filter(x => x.date.startsWith(ym));
     const expenseRows = monthRows.filter(x => (x.type || 'expense') !== 'income');
     const incomeRows = monthRows.filter(x => x.type === 'income');
@@ -1893,6 +1975,7 @@
           <select id="moneyCatFilter" class="btn-sec">
             <option value="">全部分類（${monthRows.length} 筆）</option>
             ${cats.map(c => `<option value="${esc(c)}" ${UI.moneyCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+            <option value="__new__">＋ 自訂分類…</option>
           </select>
           <span class="sp"></span>
           <button class="btn-sec" data-act="exportMonthJson">匯出 ${ym}.json</button>
@@ -1904,10 +1987,10 @@
             <thead>
               <tr>
                 <th style="width:128px">日期</th>
-                <th style="width:82px">類型</th>
+                <th style="width:94px">類型</th>
                 <th>項目名稱</th>
-                <th style="width:120px">分類</th>
-                <th style="width:110px">付款方式</th>
+                <th style="width:124px">分類</th>
+                <th style="width:118px">付款方式</th>
                 <th style="width:105px">金額</th>
                 <th style="width:150px">備註</th>
                 <th style="width:60px"></th>
@@ -1916,29 +1999,52 @@
             <tbody>
               <tr class="sheet-add-row">
                 <td>${dateBoxHtml({ name: 'date', value: t })}</td>
-                <td><select class="sheet-in" name="type"><option value="expense">支出</option><option value="income">收入</option></select></td>
+                <td>
+                  <select class="sheet-in" name="type" data-customopt="moneyType">
+                    ${mTypes.map(mt => `<option value="${esc(mt.id)}">${esc(mt.label)}</option>`).join('')}
+                    <option value="__new__">＋ 自訂類型…</option>
+                  </select>
+                </td>
                 <td><input class="sheet-in" name="note" required placeholder="輸入項目後按 Enter…" autocomplete="off"></td>
-                <td><select class="sheet-in" name="cat">${cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></td>
-                <td><select class="sheet-in" name="pay">${PAY_METHODS.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select></td>
+                <td>
+                  <select class="sheet-in" name="cat" data-customopt="moneyCat">
+                    ${cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
+                    <option value="__new__">＋ 自訂分類…</option>
+                  </select>
+                </td>
+                <td>
+                  <select class="sheet-in" name="pay" data-customopt="moneyPay">
+                    ${mPays.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}
+                    <option value="__new__">＋ 自訂付款方式…</option>
+                  </select>
+                </td>
                 <td><input class="sheet-in num" name="amt" type="number" min="1" required placeholder="0"></td>
                 <td><input class="sheet-in" name="memo" placeholder="選填"></td>
                 <td><button type="submit" class="btn-pri sm" style="width:100%">＋</button></td>
               </tr>
               ${visibleRows.map(x => {
-                const isInc = x.type === 'income';
+                const mtObj = findMoneyType(x.type || 'expense');
+                const isInc = mtObj.id === 'income';
                 const col = DB.budgets[x.cat]?.color || '#94a3b8';
                 return `<tr>
-                  <td class="num xs dim">${esc(x.date)}</td>
-                  <td><span class="cat-tag" style="--c:${isInc ? '#34d399' : '#fb923c'}">${isInc ? '收入' : '支出'}</span></td>
+                  <td class="num xs dim">${esc(fmtSlashDate(x.date))}</td>
+                  <td>
+                    <select class="sheet-in" style="height:26px;font-size:12px;color:${mtObj.color};font-weight:700" data-edittype="${x.id}">
+                      ${mTypes.map(mt => `<option value="${esc(mt.id)}" ${mtObj.id === mt.id ? 'selected' : ''}>${esc(mt.label)}</option>`).join('')}
+                      <option value="__new__">＋ 自訂類型…</option>
+                    </select>
+                  </td>
                   <td style="font-weight:600">${esc(x.note)}</td>
                   <td>
                     <select class="sheet-in" style="height:26px;font-size:12px" data-editcat="${x.id}">
                       ${cats.map(c => `<option value="${esc(c)}" ${x.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                      <option value="__new__">＋ 自訂分類…</option>
                     </select>
                   </td>
                   <td>
                     <select class="sheet-in" style="height:26px;font-size:12px" data-editpay="${x.id}">
-                      ${PAY_METHODS.map(p => `<option value="${esc(p)}" ${(x.pay || '現金') === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+                      ${mPays.map(p => `<option value="${esc(p)}" ${(x.pay || '現金') === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+                      <option value="__new__">＋ 自訂付款方式…</option>
                     </select>
                   </td>
                   <td class="num" style="font-weight:800;color:${isInc ? 'var(--good)' : col}">${isInc ? '+' : '-'}${moneyFmt(x.amt)}</td>
@@ -1992,7 +2098,7 @@
     const max6 = Math.max(1, ...last6.flatMap(x => [x.outV, x.inV]));
 
     // 3. Payment Method Breakdown
-    const payStats = PAY_METHODS.map(p => ({
+    const payStats = mPays.map(p => ({
       name: p,
       amt: expenseRows.filter(x => (x.pay || '現金') === p).reduce((s, x) => s + x.amt, 0)
     })).filter(x => x.amt > 0);
@@ -2271,7 +2377,7 @@
         <section class="card">
           <div class="card-head"><h2>關於 Focus Island</h2></div>
           <div class="set-row">
-            <div><div style="font-weight:600">Focus Island v0.6.0</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
+            <div><div style="font-weight:600">Focus Island v0.6.1</div><div class="xs dim">自動從 GitHub Releases 檢查並安裝新版</div></div>
             <button class="btn-sec" data-act="checkUpd">檢查更新</button>
           </div>
           <div class="set-row">
@@ -2368,8 +2474,9 @@
         <div class="tt-hm-row">
           <span class="tt-hm-lbl">分類時段</span>
           <div class="grid g-2" style="gap:8px">
-            <select class="sheet-in" name="group">
-              ${['早上', '下午', '晚上', '其他'].map(g => `<option value="${g}" ${s.group === g ? 'selected' : ''}>${g}</option>`).join('')}
+            <select class="sheet-in" name="group" data-customopt="habitGroup">
+              ${getHabitGroups().map(g => `<option value="${esc(g)}" ${s.group === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+              <option value="__new__">＋ 自訂分類…</option>
             </select>
             <select class="sheet-in" name="color">
               ${colorOpts.map(([hex, lbl]) => `<option value="${hex}" ${s.color === hex ? 'selected' : ''}>${lbl}</option>`).join('')}
@@ -2463,6 +2570,29 @@
     $('#modalCard input[name="name"]')?.focus();
   }
 
+  let customPromptCb = null;
+  function askCustomOption({ title, placeholder, hint = '', onSave }) {
+    const bd = $('#modalBackdrop'), card = $('#modalCard');
+    // If another modal is already open, fall back cleanly to prompt so the form isn't wiped
+    if (!bd.hidden) {
+      const val = window.prompt(title, '');
+      const clean = String(val || '').trim();
+      if (clean) onSave(clean);
+      return;
+    }
+    customPromptCb = onSave;
+    card.innerHTML = `
+      <h2 style="font-size:17px">${esc(title)}</h2>
+      <form id="customPromptForm" class="grid">
+        <label class="field">名稱<input name="val" required placeholder="${esc(placeholder || '請輸入名稱…')}" autocomplete="off"></label>
+        ${hint ? `<div class="xs dim">${esc(hint)}</div>` : ''}
+        <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">新增並套用</button></div>
+      </form>
+    `;
+    bd.hidden = false;
+    card.querySelector('input')?.focus();
+  }
+
   function openModal(type) {
     const bd = $('#modalBackdrop'), card = $('#modalCard');
     if (type === 'habit') {
@@ -2470,12 +2600,16 @@
       return;
     } else if (type === 'expense') {
       card.innerHTML = `
-        <h2 style="font-size:17px">記一筆花費</h2>
+        <h2 style="font-size:17px">記一筆收支</h2>
         <form id="modalForm" data-mtype="expense" class="grid">
           <label class="field">項目名稱<input name="note" required placeholder="例如：午餐牛肉麵"></label>
           <div class="grid g-2">
+            <label class="field">類型<select name="type" data-customopt="moneyType">${getMoneyTypes().map(mt => `<option value="${esc(mt.id)}">${esc(mt.label)}</option>`).join('')}<option value="__new__">＋ 自訂類型…</option></select></label>
             <label class="field">金額<input name="amt" type="number" min="1" required placeholder="150"></label>
-            <label class="field">分類<select name="cat">${Object.keys(DB.budgets).map(c => `<option value="${c}">${c}</option>`).join('')}</select></label>
+          </div>
+          <div class="grid g-2">
+            <label class="field">分類<select name="cat" data-customopt="moneyCat">${Object.keys(DB.budgets).map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}<option value="__new__">＋ 自訂分類…</option></select></label>
+            <label class="field">付款方式<select name="pay" data-customopt="moneyPay">${getMoneyPays().map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}<option value="__new__">＋ 自訂付款方式…</option></select></label>
           </div>
           <label class="field">日期${dateBoxHtml({ name: 'date', value: UI.moneyDay || todayStr() })}</label>
           <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">儲存記帳</button></div>
@@ -2549,16 +2683,16 @@
       `;
     } else if (type === 'tasklist') {
       card.innerHTML = `
-        <h2 style="font-size:17px">新增待辦清單</h2>
+        <h2 style="font-size:17px">新增任務類型（Google Tasks 清單）</h2>
         <form id="modalForm" data-mtype="tasklist" class="grid">
-          <label class="field">清單名稱<input name="title" required placeholder="例如：工作 / 課業 / 採購清單"></label>
-          <div class="xs dim">${G.connected ? '將同步建立至你的 Google Tasks 帳號' : '將於本機建立新的待辦清單分類'}</div>
-          <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">建立清單</button></div>
+          <label class="field">類型 / 清單名稱<input name="title" required placeholder="例如：雜事 / 學習 / 想做的事"></label>
+          <div class="xs dim">${G.connected ? '將同步建立為你的 Google Tasks 清單並顯示在任務類型欄' : '將於本機建立新的任務類型清單'}</div>
+          <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">建立類型</button></div>
         </form>
       `;
     } else if (type === 'task') {
-      const lists = G.connected ? G.taskLists : localTaskLists;
-      const types = DB.taskTypes || ['工作', '學業', '雜事', '生活'];
+      const lists = getTaskTypeLists();
+      const defLid = UI.taskList !== 'all' ? UI.taskList : (G.connected ? G.defaultListId : (lists[0]?.id || ''));
       card.innerHTML = `
         <h2 style="font-size:17px">新增待辦任務</h2>
         <form id="modalForm" data-mtype="task" class="grid">
@@ -2569,12 +2703,9 @@
           </div>
           <div class="grid g-2">
             <label class="field">優先順序（選填）<select name="priority"><option value="">—</option><option value="high">高</option><option value="med">中</option><option value="low">低</option></select></label>
-            <label class="field">任務類型（選填）<select name="taskType"><option value="">—</option>${types.map(tp => `<option value="${esc(tp)}">${esc(tp)}</option>`).join('')}</select></label>
+            <label class="field">任務類型（清單）<select name="listId" data-customopt="taskList">${lists.map(l => `<option value="${esc(l.id)}" ${defLid === l.id ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}<option value="__new__">＋ 自訂類型…</option></select></label>
           </div>
-          <div class="grid g-2">
-            <label class="field">所屬清單<select name="listId">${lists.map(l => `<option value="${esc(l.id)}" ${UI.taskList === l.id ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}</select></label>
-            <label class="field">選取標籤（選填）<input name="tag" placeholder="例如：雜事 / 學業 / 師訓"></label>
-          </div>
+          <label class="field">選取標籤（選填）<input name="tag" placeholder="例如：雜事 / 學業 / 師訓"></label>
           <label class="field">說明（選填）<input name="notes" placeholder="補充細節或 [HH:MM] 時間標記…"></label>
           <div class="row" style="margin-top:6px"><span class="sp"></span><button type="button" class="btn-sec" data-act="closeModal">取消</button><button type="submit" class="btn-pri">建立任務</button></div>
         </form>
@@ -2583,7 +2714,10 @@
     bd.hidden = false;
     card.querySelector('input')?.focus();
   }
-  function closeModal() { $('#modalBackdrop').hidden = true; }
+  function closeModal() {
+    customPromptCb = null;
+    $('#modalBackdrop').hidden = true;
+  }
 
   /* ---------- Main Render ---------- */
   function render() {
@@ -3155,20 +3289,165 @@
       return;
     }
     if (e.target.id === 'moneyCatFilter') {
+      if (e.target.value === '__new__') {
+        askCustomOption({
+          title: '自訂記帳分類',
+          placeholder: '例如：寵物 / 醫療 / 投資',
+          onSave: name => {
+            const c = addCustomMoneyCat(name);
+            if (c) { UI.moneyCat = c; showToast(`已新增分類「${c}」`); }
+            render();
+          }
+        });
+        e.target.value = UI.moneyCat || '';
+        return;
+      }
       UI.moneyCat = e.target.value;
+      render();
+      return;
+    }
+    if (e.target.dataset.edittype) {
+      const row = DB.expenses.find(x => x.id === e.target.dataset.edittype);
+      if (!row) return;
+      if (e.target.value === '__new__') {
+        const prev = row.type || 'expense';
+        e.target.value = prev;
+        askCustomOption({
+          title: '自訂記帳類型',
+          placeholder: '例如：轉帳 / 投資 / 退款',
+          onSave: name => {
+            const mt = addCustomMoneyType(name);
+            if (mt) { row.type = mt.id; saveDB(); showToast(`已新增類型「${mt.label}」`); }
+            render();
+          }
+        });
+        return;
+      }
+      row.type = e.target.value;
+      saveDB();
       render();
       return;
     }
     if (e.target.dataset.editcat) {
       const row = DB.expenses.find(x => x.id === e.target.dataset.editcat);
-      if (row) { row.cat = e.target.value; saveDB(); render(); }
+      if (!row) return;
+      if (e.target.value === '__new__') {
+        const prev = row.cat || '其他';
+        e.target.value = prev;
+        askCustomOption({
+          title: '自訂記帳分類',
+          placeholder: '例如：寵物 / 醫療 / 健身',
+          onSave: name => {
+            const c = addCustomMoneyCat(name);
+            if (c) { row.cat = c; saveDB(); showToast(`已新增分類「${c}」`); }
+            render();
+          }
+        });
+        return;
+      }
+      row.cat = e.target.value;
+      saveDB();
+      render();
       return;
     }
     if (e.target.dataset.editpay) {
       const row = DB.expenses.find(x => x.id === e.target.dataset.editpay);
-      if (row) { row.pay = e.target.value; saveDB(); }
+      if (!row) return;
+      if (e.target.value === '__new__') {
+        const prev = row.pay || '現金';
+        e.target.value = prev;
+        askCustomOption({
+          title: '自訂付款方式',
+          placeholder: '例如：悠遊卡 / 街口支付 / 金融卡',
+          onSave: name => {
+            const p = addCustomMoneyPay(name);
+            if (p) { row.pay = p; saveDB(); showToast(`已新增付款方式「${p}」`); }
+            render();
+          }
+        });
+        return;
+      }
+      row.pay = e.target.value;
+      saveDB();
       return;
     }
+
+    // Generic "+ 自訂..." option handler for form selects (keeps form draft intact!)
+    if (e.target.dataset.customopt && e.target.value === '__new__') {
+      const sel = e.target;
+      const kind = sel.dataset.customopt;
+      const fallbackVal = sel.options[0]?.value || '';
+      sel.value = fallbackVal;
+      const injectOption = (val, label) => {
+        const newOpt = sel.querySelector('option[value="__new__"]');
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = label;
+        if (newOpt) sel.insertBefore(opt, newOpt);
+        else sel.appendChild(opt);
+        sel.value = val;
+      };
+      if (kind === 'moneyType') {
+        askCustomOption({
+          title: '自訂記帳類型',
+          placeholder: '例如：轉帳 / 投資 / 退款',
+          onSave: name => {
+            const mt = addCustomMoneyType(name);
+            if (mt) { injectOption(mt.id, mt.label); showToast(`已新增類型「${mt.label}」`); }
+          }
+        });
+      } else if (kind === 'moneyCat') {
+        askCustomOption({
+          title: '自訂記帳分類',
+          placeholder: '例如：寵物 / 醫療 / 健身',
+          onSave: name => {
+            const c = addCustomMoneyCat(name);
+            if (c) { injectOption(c, c); showToast(`已新增分類「${c}」`); }
+          }
+        });
+      } else if (kind === 'moneyPay') {
+        askCustomOption({
+          title: '自訂付款方式',
+          placeholder: '例如：悠遊卡 / 街口支付 / 金融卡',
+          onSave: name => {
+            const p = addCustomMoneyPay(name);
+            if (p) { injectOption(p, p); showToast(`已新增付款方式「${p}」`); }
+          }
+        });
+      } else if (kind === 'habitGroup') {
+        askCustomOption({
+          title: '自訂習慣分類',
+          placeholder: '例如：睡前 / 運動 / 工作',
+          onSave: name => {
+            const g = addCustomHabitGroup(name);
+            if (g) {
+              injectOption(g, g);
+              if (habitModalState) habitModalState.group = g;
+              showToast(`已新增分類「${g}」`);
+            }
+          }
+        });
+      } else if (kind === 'taskList') {
+        askCustomOption({
+          title: '自訂任務類型（新增清單）',
+          placeholder: '例如：雜事 / 學習 / 想做的事',
+          hint: G.connected ? '將同步建立至你的 Google Tasks 清單' : '將於本機建立新的任務類型',
+          onSave: async name => {
+            try {
+              const created = await createTaskTypeList(name);
+              if (created) {
+                injectOption(created.id, created.title);
+                showToast(`已新增類型「${created.title}」`);
+              }
+            } catch (err) {
+              showToast('建立失敗：' + err);
+            }
+          }
+        });
+      }
+      return;
+    }
+
     if (e.target.dataset.dashchk) {
       DB[e.target.dataset.dashchk] = e.target.checked;
       saveDB();
@@ -3206,9 +3485,30 @@
     if (e.target.dataset.tkfilter) {
       const f = e.target.dataset.tkfilter;
       const v = e.target.value;
-      if (f === 'list') UI.taskList = v;
-      else if (f === 'prio') UI.taskPrio = v;
-      else if (f === 'type') UI.taskType = v;
+      if (f === 'list') {
+        if (v === '__new__') {
+          e.target.value = UI.taskList || 'all';
+          askCustomOption({
+            title: '自訂任務類型（新增清單）',
+            placeholder: '例如：雜事 / 學習 / 想做的事',
+            hint: G.connected ? '將同步建立至你的 Google Tasks 清單' : '將於本機建立新的任務類型',
+            onSave: async name => {
+              try {
+                const created = await createTaskTypeList(name);
+                if (created) {
+                  UI.taskList = created.id;
+                  showToast(`已建立任務類型「${created.title}」`);
+                  render();
+                }
+              } catch (err) {
+                showToast('建立失敗：' + err);
+              }
+            }
+          });
+          return;
+        }
+        UI.taskList = v;
+      } else if (f === 'prio') UI.taskPrio = v;
       else if (f === 'sort') UI.taskSort = v;
       render();
       return;
@@ -3244,19 +3544,27 @@
         return;
       }
 
-      if (field === 'taskType') {
+      if (field === 'listId') {
         if (val === '__new__') {
-          const custom = window.prompt('輸入新的任務類型名稱（例如：運動、研究、家事）：');
-          const clean = String(custom || '').trim();
-          if (clean) {
-            if (!DB.taskTypes.includes(clean)) DB.taskTypes.push(clean);
-            setTaskMeta(tid, { taskType: clean });
-          }
-          render();
+          e.target.value = lid;
+          askCustomOption({
+            title: '自訂任務類型（新增清單）',
+            placeholder: '例如：雜事 / 學習 / 想做的事',
+            hint: G.connected ? '將同步建立為 Google Tasks 清單並移動此任務' : '將建立新類型並移動此任務',
+            onSave: async name => {
+              try {
+                const created = await createTaskTypeList(name);
+                if (created) await moveTaskToList(tid, lid, created.id);
+              } catch (err) {
+                showToast('建立失敗：' + err);
+              }
+            }
+          });
           return;
         }
-        setTaskMeta(tid, { taskType: val });
-        render();
+        if (val && val !== lid) {
+          moveTaskToList(tid, lid, val);
+        }
         return;
       }
 
@@ -3327,12 +3635,56 @@
     }
   });
 
-  async function createTaskFromFields({ title, status = 'todo', due = '', priority = '', taskType = '', tag = '', notes = '', listId = '' }) {
+  async function moveTaskToList(tid, fromLid, toLid) {
+    if (!toLid || fromLid === toLid) return;
+    if (G.connected) {
+      const idx = G.tasks.findIndex(x => x.id === tid);
+      if (idx < 0) return;
+      const t = G.tasks[idx];
+      const targetListObj = G.taskLists.find(l => l.id === toLid);
+      try {
+        const moved = await invoke('google_move_task_to_list', {
+          fromListId: fromLid || t.list_id,
+          toListId: toLid,
+          taskId: t.id,
+          title: t.title,
+          dueDate: t.due || null,
+          notes: t.notes || null,
+          done: !!t.done
+        });
+        if (moved && moved.id) {
+          moved.list_title = targetListObj?.title || '';
+          G.tasks[idx] = moved;
+          if (DB.taskMeta?.[tid]) {
+            DB.taskMeta[moved.id] = { ...DB.taskMeta[tid] };
+            delete DB.taskMeta[tid];
+            saveDB();
+          }
+          showToast(`已移至「${moved.list_title || '新清單'}」`);
+        }
+      } catch (err) {
+        showToast('移動清單失敗：' + err);
+      }
+      render();
+    } else {
+      const t = localTodos.find(x => x.id === tid);
+      const lObj = localTaskLists.find(l => l.id === toLid);
+      if (t) {
+        t.listId = toLid;
+        t.listTitle = lObj?.title || '';
+        saveLocalTodos();
+        showToast(`已切換類型為「${t.listTitle}」`);
+        render();
+      }
+    }
+  }
+
+  async function createTaskFromFields({ title, status = 'todo', due = '', priority = '', tag = '', notes = '', listId = '' }) {
     const text = String(title || '').trim();
     if (!text) return false;
     const dueNorm = parseSlashDate(due) || '';
-    const isCustomList = listId && listId !== 'all';
-    const metaPatch = { status, priority, taskType, tag: String(tag || '').trim() };
+    const isCustomList = listId && listId !== 'all' && listId !== '__new__';
+    const metaPatch = { status, priority, tag: String(tag || '').trim() };
 
     if (G.connected) {
       const targetList = isCustomList ? listId : (UI.taskList !== 'all' ? UI.taskList : G.defaultListId);
@@ -3355,10 +3707,10 @@
         return false;
       }
     } else {
-      const lid = isCustomList ? listId : (UI.taskList !== 'all' ? UI.taskList : (localTaskLists[0]?.id || 'inbox'));
+      const lid = isCustomList ? listId : (UI.taskList !== 'all' ? UI.taskList : (localTaskLists[0]?.id || 'misc'));
       const lObj = localTaskLists.find(l => l.id === lid);
       const id = uid();
-      localTodos.unshift({ id, listId: lid, listTitle: lObj?.title || '收集箱', text, due: dueNorm, dueTime: '', notes: String(notes || '').trim(), done: false });
+      localTodos.unshift({ id, listId: lid, listTitle: lObj?.title || '雜事', text, due: dueNorm, dueTime: '', notes: String(notes || '').trim(), done: false });
       saveLocalTodos();
       setTaskMeta(id, metaPatch);
       showToast(`已新增任務：${text}`);
@@ -3376,7 +3728,7 @@
       status: $('#ntNewStatus')?.value || 'todo',
       due: $('#ntNewDue')?.value || '',
       priority: $('#ntNewPrio')?.value || '',
-      taskType: $('#ntNewType')?.value || '',
+      listId: $('#ntNewList')?.value || '',
       tag: $('#ntNewTag')?.value || '',
       notes: $('#ntNewNotes')?.value || ''
     });
@@ -3477,6 +3829,14 @@
   });
 
   document.addEventListener('submit', async e => {
+    if (e.target.id === 'customPromptForm') {
+      e.preventDefault();
+      const val = String(new FormData(e.target).get('val') || '').trim();
+      const cb = customPromptCb;
+      closeModal();
+      if (val && typeof cb === 'function') await cb(val);
+      return;
+    }
     if (e.target.id === 'habitModalForm' && habitModalState) {
       e.preventDefault();
       syncHabitModalDraft();
@@ -3593,15 +3953,18 @@
       const amt = Math.max(1, +fd.get('amt') || 0);
       if (!note || !amt) return;
       const date = parseSlashDate(fd.get('date')) || todayStr();
-      const type = String(fd.get('type') || 'expense');
-      const cat = String(fd.get('cat') || '其他');
-      const pay = String(fd.get('pay') || '現金');
+      const rawType = String(fd.get('type') || 'expense');
+      const type = rawType === '__new__' ? 'expense' : rawType;
+      const rawCat = String(fd.get('cat') || '其他');
+      const cat = rawCat === '__new__' ? '其他' : rawCat;
+      const rawPay = String(fd.get('pay') || '現金');
+      const pay = rawPay === '__new__' ? '現金' : rawPay;
       const memo = String(fd.get('memo') || '').trim();
       const item = { id: uid(), date, type, note, cat, pay, amt, memo };
       DB.expenses.push(item);
       UI.moneyMonth = date.slice(0, 7);
       saveDB();
-      showToast(`已新增${type === 'income' ? '收入' : '支出'}：${note} ${moneyFmt(amt)}`, () => {
+      showToast(`已新增${findMoneyType(type).label}：${note} ${moneyFmt(amt)}`, () => {
         DB.expenses = DB.expenses.filter(x => x.id !== item.id);
         saveDB();
       });
@@ -3724,15 +4087,18 @@
         saveDB();
         showToast('已新增習慣');
       } else if (type === 'expense') {
+        const mType = String(fd.get('type') || 'expense');
         DB.expenses.push({
           id: uid(),
+          type: mType === '__new__' ? 'expense' : mType,
           note: String(fd.get('note')).trim(),
           amt: Math.max(1, +fd.get('amt') || 0),
-          cat: String(fd.get('cat') || '購物'),
+          cat: String(fd.get('cat') || '其他'),
+          pay: String(fd.get('pay') || '現金'),
           date: parseSlashDate(fd.get('date')) || todayStr()
         });
         saveDB();
-        showToast('已記錄花費');
+        showToast('已記錄收支');
       } else if (type === 'bill') {
         DB.bills.push({
           id: uid(),
@@ -3793,23 +4159,14 @@
       } else if (type === 'tasklist') {
         const title = String(fd.get('title') || '').trim();
         if (title) {
-          if (G.connected) {
-            try {
-              const created = await invoke('google_create_task_list', { title });
-              if (created && created.id) {
-                G.taskLists.push(created);
-                UI.taskList = created.id;
-                showToast(`已建立 Google Tasks 清單「${created.title}」`);
-              }
-            } catch (err) {
-              showToast('建立清單失敗：' + err);
+          try {
+            const created = await createTaskTypeList(title);
+            if (created) {
+              UI.taskList = created.id;
+              showToast(`已建立任務類型「${created.title}」`);
             }
-          } else {
-            const nl = { id: uid(), title };
-            localTaskLists.push(nl);
-            saveLocalTaskLists();
-            UI.taskList = nl.id;
-            showToast(`已建立清單「${title}」`);
+          } catch (err) {
+            showToast('建立類型失敗：' + err);
           }
         }
       } else if (type === 'task') {
@@ -3818,7 +4175,6 @@
           status: String(fd.get('status') || 'todo'),
           due: String(fd.get('due') || ''),
           priority: String(fd.get('priority') || ''),
-          taskType: String(fd.get('taskType') || ''),
           tag: String(fd.get('tag') || ''),
           notes: String(fd.get('notes') || ''),
           listId: String(fd.get('listId') || '')

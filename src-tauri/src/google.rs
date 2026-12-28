@@ -952,6 +952,76 @@ pub async fn google_delete_task(
 }
 
 #[tauri::command]
+pub async fn google_move_task_to_list(
+    app: AppHandle,
+    from_list_id: String,
+    to_list_id: String,
+    task_id: String,
+    title: String,
+    due_date: Option<String>,
+    notes: Option<String>,
+    done: bool,
+) -> Result<GTask, String> {
+    let token = get_valid_token(&app).await?;
+    let from_lid = if from_list_id.is_empty() { "@default".to_string() } else { from_list_id };
+    let to_lid = if to_list_id.is_empty() { "@default".to_string() } else { to_list_id };
+
+    let mut body = json!({
+        "title": title.trim(),
+        "status": if done { "completed" } else { "needsAction" }
+    });
+    if let Some(d) = due_date {
+        if !d.trim().is_empty() {
+            body["due"] = json!(format!("{}T00:00:00.000Z", d.trim()));
+        }
+    }
+    if let Some(n) = notes {
+        if !n.is_empty() {
+            body["notes"] = json!(n);
+        }
+    }
+
+    let create_url = format!(
+        "https://tasks.googleapis.com/tasks/v1/lists/{}/tasks",
+        urlencoding_segment(&to_lid)
+    );
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(&create_url)
+        .bearer_auth(&token)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("移動待辦失敗：{e}"))?;
+
+    let status = resp.status();
+    let j: Value = resp.json().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        let msg = j["error"]["message"].as_str().unwrap_or("移動失敗");
+        return Err(format!("Google Tasks 錯誤：{msg}"));
+    }
+
+    // Delete old copy from source list (ignore if already gone)
+    let del_url = format!(
+        "https://tasks.googleapis.com/tasks/v1/lists/{}/tasks/{}",
+        urlencoding_segment(&from_lid),
+        urlencoding_segment(&task_id)
+    );
+    let _ = client.delete(&del_url).bearer_auth(&token).send().await;
+
+    Ok(GTask {
+        id: j["id"].as_str().unwrap_or("").to_string(),
+        list_id: to_lid,
+        list_title: String::new(),
+        title: j["title"].as_str().unwrap_or(title.trim()).to_string(),
+        notes: j["notes"].as_str().unwrap_or("").to_string(),
+        due: j["due"].as_str().map(|s| s.chars().take(10).collect()).unwrap_or_default(),
+        done,
+        completed_at: j["completed"].as_str().unwrap_or("").to_string(),
+    })
+}
+
+#[tauri::command]
 pub async fn google_log_pomo(
     app: AppHandle,
     title: String,
