@@ -57,6 +57,7 @@ pub struct CalEvent {
     pub all_day: bool,
     pub meet_url: String,
     pub location: String,
+    pub reminder_mins: Vec<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -418,6 +419,22 @@ fn extract_meet_url(item: &Value) -> String {
     String::new()
 }
 
+fn extract_popup_reminders(items: &[Value]) -> Vec<i64> {
+    let mut mins: Vec<i64> = items
+        .iter()
+        .filter_map(|r| {
+            if r["method"].as_str() == Some("popup") {
+                r["minutes"].as_i64().filter(|&m| m >= 0)
+            } else {
+                None
+            }
+        })
+        .collect();
+    mins.sort_unstable_by(|a, b| b.cmp(a));
+    mins.dedup();
+    mins
+}
+
 #[tauri::command]
 pub async fn google_list_calendars(app: AppHandle) -> Result<Vec<GCalendar>, String> {
     let token = get_valid_token(&app).await?;
@@ -536,6 +553,11 @@ pub async fn google_get_events(
             continue;
         }
 
+        let default_reminders = body["defaultReminders"]
+            .as_array()
+            .map(|arr| extract_popup_reminders(arr))
+            .unwrap_or_default();
+
         if let Some(items) = body["items"].as_array() {
             for it in items {
                 if it["status"].as_str() == Some("cancelled") {
@@ -552,6 +574,13 @@ pub async fn google_get_events(
                 let title = it["summary"].as_str().unwrap_or("（無標題）").to_string();
                 let location = it["location"].as_str().unwrap_or("").to_string();
                 let meet_url = extract_meet_url(it);
+                let reminder_mins = if it["reminders"]["useDefault"].as_bool() == Some(true) {
+                    default_reminders.clone()
+                } else if let Some(overrides) = it["reminders"]["overrides"].as_array() {
+                    extract_popup_reminders(overrides)
+                } else {
+                    Vec::new()
+                };
 
                 if let Some(dt_str) = it["start"]["dateTime"].as_str() {
                     let s_dt = DateTime::parse_from_rfc3339(dt_str)
@@ -588,6 +617,7 @@ pub async fn google_get_events(
                         all_day: false,
                         meet_url,
                         location,
+                        reminder_mins,
                     });
                 } else if let Some(d_str) = it["start"]["date"].as_str() {
                     let start_date = d_str.to_string();
@@ -612,6 +642,7 @@ pub async fn google_get_events(
                         all_day: true,
                         meet_url,
                         location,
+                        reminder_mins,
                     });
                 }
             }

@@ -98,7 +98,10 @@ const G = {
   tasks: [],
   defaultListId: '@default'
 };
-const remindedEvents = new Set();
+const _rawRemEvs = jget('fi_rem_evs', {});
+const remindedEvents = (_rawRemEvs && typeof _rawRemEvs === 'object' && !Array.isArray(_rawRemEvs)) ? _rawRemEvs : {};
+let lastRemEvCleanDay = '';
+let cachedTmrStr = '';
 
 /* ---------- 本機備援待辦（未連 Google 時使用） ---------- */
 let localTodos = jget('fi_todos', []);
@@ -232,22 +235,72 @@ function nextUpcomingEvent() {
   return G.events.find(ev => !ev.all_day && ev.date === ds && ev.start_ms && ev.start_ms + 15 * 60e3 > now) || null;
 }
 
+function cleanRemindedEvents(ds) {
+  if (lastRemEvCleanDay === ds) return;
+  lastRemEvCleanDay = ds;
+  const base = new Date(`${ds}T00:00:00`);
+  if (!Number.isFinite(base.getTime())) return;
+  const tmr = new Date(base.getTime());
+  tmr.setDate(tmr.getDate() + 1);
+  cachedTmrStr = `${tmr.getFullYear()}-${pad(tmr.getMonth() + 1)}-${pad(tmr.getDate())}`;
+  const cutoff = new Date(base.getTime());
+  cutoff.setDate(cutoff.getDate() - 1);
+  const cutoffMs = cutoff.getTime();
+  let changed = false;
+  for (const [k, v] of Object.entries(remindedEvents)) {
+    const ts = typeof v === 'number' && Number.isFinite(v) ? v : 0;
+    if (ts < cutoffMs) {
+      delete remindedEvents[k];
+      changed = true;
+    }
+  }
+  if (changed) jset('fi_rem_evs', remindedEvents);
+}
+
+function formatEventReminderBody(ev, mins) {
+  if (mins === 0) return '行程現在開始';
+  const prefix = ev.all_day ? '全天' : (ev.start || '');
+  const head = prefix ? `${prefix} 行程將在 ` : '行程將在 ';
+  if (mins < 60) return `${head}${mins} 分鐘後開始`;
+  const dur = mins >= 1440 && mins % 1440 === 0
+    ? `${mins / 1440} 天`
+    : (mins % 60 === 0 ? `${mins / 60} 小時` : `${mins} 分鐘`);
+  return `${head}${dur}後開始`;
+}
+
 function checkEventReminders() {
   if (!G.connected) return;
   const now = Date.now(), ds = todayStr();
+  cleanRemindedEvents(ds);
+  let dirty = false;
+
   for (const ev of G.events) {
-    if (ev.all_day || ev.date !== ds || !ev.start_ms) continue;
-    const diff = ev.start_ms - now;
-    const key = `${ev.id}|${ev.start_ms}`;
-    if (diff > 0 && diff <= 10 * 60e3 && !remindedEvents.has(key)) {
-      remindedEvents.add(key);
-      const mins = Math.max(1, Math.round(diff / 60e3));
-      sysNotify(ev.title, `${ev.start} 行程將在 ${mins} 分鐘後開始`, {
+    if (!Array.isArray(ev.reminder_mins) || ev.reminder_mins.length === 0) continue;
+    const eventStartMs = !ev.all_day && typeof ev.start_ms === 'number' && Number.isFinite(ev.start_ms)
+      ? ev.start_ms
+      : (ev.all_day && ev.date ? new Date(`${ev.date}T00:00:00`).getTime() : NaN);
+    if (!Number.isFinite(eventStartMs)) continue;
+
+    for (const mins of ev.reminder_mins) {
+      if (typeof mins !== 'number' || !Number.isFinite(mins) || mins < 0) continue;
+      const triggerMs = eventStartMs - mins * 60e3;
+      if (now < triggerMs || now > triggerMs + 5 * 60e3) continue;
+      if (mins > 0 && now >= eventStartMs + 60e3) continue;
+
+      const key = `${ev.id}|${eventStartMs}|${mins}`;
+      if (Object.prototype.hasOwnProperty.call(remindedEvents, key)) continue;
+
+      remindedEvents[key] = Math.max(now, eventStartMs);
+      dirty = true;
+      const dayLabel = ev.date === ds ? '今天' : ev.date === cachedTmrStr ? '明天' : fmtSlashDate(ev.date || ds);
+      const timePart = ev.all_day ? '全天' : (ev.start || '');
+      sysNotify(ev.title, formatEventReminderBody(ev, mins), {
         kind: 'cal',
-        timeLabel: `今天, ${ev.start}`
+        timeLabel: timePart ? `${dayLabel}, ${timePart}` : dayLabel
       });
     }
   }
+  if (dirty) jset('fi_rem_evs', remindedEvents);
 }
 
 const remindedTasks = new Set();
@@ -1129,7 +1182,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.6.2</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.6.3</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>

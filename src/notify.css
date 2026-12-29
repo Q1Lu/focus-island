@@ -1,19 +1,6 @@
-:root {
-  --accent: #7c6df7;
-  --accent-soft: rgba(124, 109, 247, 0.18);
-  --bg: #121216;
-  --panel: #1a1a21;
-  --line: rgba(255, 255, 255, 0.1);
-  --ink: #f4f4f6;
-  --dim: #a1a1aa;
-}
-[data-accent="indigo"]  { --accent: #7c6df7; --accent-soft: rgba(124, 109, 247, 0.18); }
-[data-accent="orange"]  { --accent: #f97316; --accent-soft: rgba(249, 115, 22, 0.18); }
-[data-accent="emerald"] { --accent: #10b981; --accent-soft: rgba(16, 185, 129, 0.18); }
-[data-accent="rose"]    { --accent: #f43f5e; --accent-soft: rgba(244, 63, 94, 0.18); }
-[data-accent="amber"]   { --accent: #eab308; --accent-soft: rgba(234, 179, 8, 0.18); }
+/* Focus Island — Persistent Reminder Window (Obsidian Bento Glass)
+   Requires tokens.css loaded first. Syncs data-theme & data-accent from fi_dash_v2. */
 
-* { box-sizing: border-box; }
 html, body {
   margin: 0;
   padding: 0;
@@ -21,10 +8,12 @@ html, body {
   height: 100%;
   background: transparent;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+  font-family: var(--font-sans);
   user-select: none;
   -webkit-user-select: none;
+  -webkit-font-smoothing: antialiased;
 }
+button { font-family: inherit; }
 
 body { padding: 8px; }
 
@@ -41,16 +30,17 @@ body { padding: 8px; }
   width: 100%;
   height: 166px;
   flex: none;
-  background: var(--bg);
+  background: var(--glass);
+  backdrop-filter: blur(16px);
   color: var(--ink);
-  border-radius: 15px;
-  border: 1px solid var(--line);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-pop);
   padding: 13px 15px 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  animation: nfIn .18s ease-out;
+  animation: nfIn .18s var(--ease);
 }
 
 @keyframes nfIn {
@@ -95,29 +85,31 @@ body { padding: 8px; }
   font-size: 11px;
   font-weight: 700;
   padding: 1px 7px;
-  border-radius: 99px;
+  border-radius: var(--r-pill);
   background: var(--accent-soft);
   color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 .nf-x {
-  width: 24px;
-  height: 24px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--r-xs);
   background: transparent;
   color: var(--dim);
   display: grid;
   place-items: center;
   cursor: pointer;
+  transition: background var(--dur-fast), color var(--dur-fast);
 }
-.nf-x:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.nf-x:hover { background: var(--hover); color: var(--ink); }
 
 .nf-body {
   display: flex;
   flex-direction: column;
   gap: 5px;
   padding: 6px 0 4px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--line);
 }
 .nf-title-row {
   display: flex;
@@ -125,9 +117,9 @@ body { padding: 8px; }
   gap: 8px;
 }
 .nf-badge-ic {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
+  width: var(--h-xs);
+  height: var(--h-xs);
+  border-radius: var(--r-xs);
   background: var(--accent-soft);
   color: var(--accent);
   display: grid;
@@ -135,7 +127,7 @@ body { padding: 8px; }
   flex: none;
 }
 .nf-title {
-  font-size: 15.5px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--ink);
   white-space: nowrap;
@@ -158,57 +150,58 @@ body { padding: 8px; }
   margin-top: 6px;
 }
 .nf-btn {
-  height: 34px;
-  border-radius: 9px;
+  height: var(--h-md);
+  border-radius: var(--r-md);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: opacity .15s, background .15s, border-color .15s;
+  transition: opacity var(--dur-fast), background var(--dur-fast), border-color var(--dur-fast);
 }
 .nf-btn.pri {
   border: 0;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-ink);
 }
 .nf-btn.pri:hover { opacity: 0.9; }
 .nf-btn.sec {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  background: var(--panel-2);
   color: var(--ink);
 }
 .nf-btn.sec:hover,
 .nf-btn.sec.open {
-  background: #262630;
+  background: var(--hover);
   border-color: var(--accent);
 }
 
-/* 向上浮出的右側稍後提醒選單（黑底白字＋主題強調色） */
+/* 向上浮出的右側稍後提醒選單 */
 .nf-snooze-pop {
   align-self: flex-end;
   width: 174px;
-  background: #18181f;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6);
+  background: var(--glass);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-pop);
   padding: 5px;
   display: grid;
   grid-template-columns: 1fr;
   gap: 2px;
-  animation: nfIn .14s ease-out;
+  animation: nfIn .14s var(--ease);
 }
 .nf-snooze-pop[hidden] { display: none; }
 .nf-snz-item {
-  height: 29px;
+  height: var(--h-sm);
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink);
   font-size: 12.5px;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
-  transition: background .12s, color .12s;
+  transition: background var(--dur-fast), color var(--dur-fast);
 }
 .nf-snz-item:hover {
   background: var(--accent-soft);

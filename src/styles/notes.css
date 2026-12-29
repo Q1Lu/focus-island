@@ -1,0 +1,237 @@
+/* Focus Island — Sticky Notes Board Styles (Obsidian Bento Glass) */
+
+.sticky-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  gap: 14px;
+}
+
+.sticky-card {
+  --sk: #facc15;
+  position: relative;
+  background: color-mix(in srgb, var(--sk) 13%, var(--panel));
+  color: var(--ink);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--sk) 34%, var(--line));
+  display: flex;
+  flex-direction: column;
+  min-height: 244px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--dur-fast) var(--ease),
+              box-shadow var(--dur-fast) var(--ease),
+              transform var(--dur-fast) var(--ease);
+}
+.sticky-card::before {
+  content: "";
+  display: block;
+  height: 3px;
+  width: 100%;
+  background: var(--sk);
+  flex: none;
+}
+.sticky-card:hover {
+  border-color: color-mix(in srgb, var(--sk) 54%, var(--line));
+  transform: translateY(-1px);
+}
+.sticky-card:focus-within {
+  border-color: color-mix(in srgb, var(--sk) 68%, var(--line-strong));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sk) 18%, transparent), var(--shadow);
+  transform: none;
+}
+
+.sticky-card[data-color="yellow"] { --sk: #facc15; }
+.sticky-card[data-color="blue"]   { --sk: #60a5fa; }
+.sticky-card[data-color="green"]  { --sk: #34d399; }
+.sticky-card[data-color="pink"]   { --sk: #f472b6; }
+.sticky-card[data-color="purple"] { --sk: #a78bfa; }
+
+[data-theme="light"] .sticky-card {
+  background: color-mix(in srgb, var(--sk) 22%, #ffffff);
+  border-color: color-mix(in srgb, var(--sk) 44%, var(--line));
+  color: var(--ink);
+}
+[data-theme="light"] .sticky-card:hover {
+  border-color: color-mix(in srgb, var(--sk) 64%, var(--line));
+}
+[data-theme="light"] .sticky-card:focus-within {
+  border-color: color-mix(in srgb, var(--sk) 76%, var(--line-strong));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sk) 22%, transparent), var(--shadow);
+}
+
+.sticky-card-top {
+  background: color-mix(in srgb, var(--sk) 10%, var(--panel-2));
+  border-bottom: 1px solid color-mix(in srgb, var(--sk) 22%, var(--line));
+  padding: 8px 10px 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+[data-theme="light"] .sticky-card-top {
+  background: color-mix(in srgb, var(--sk) 30%, #ffffff);
+  border-bottom-color: color-mix(in srgb, var(--sk) 34%, var(--line));
+}
+
+.sticky-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sticky-dot-btn {
+  --dot: #facc15;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-pill);
+  background: var(--dot);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  flex: none;
+  transition: transform var(--dur-fast) var(--ease),
+              border-color var(--dur-fast),
+              box-shadow var(--dur-fast);
+}
+.sticky-dot-btn[data-c="yellow"] { --dot: #facc15; }
+.sticky-dot-btn[data-c="blue"]   { --dot: #60a5fa; }
+.sticky-dot-btn[data-c="green"]  { --dot: #34d399; }
+.sticky-dot-btn[data-c="pink"]   { --dot: #f472b6; }
+.sticky-dot-btn[data-c="purple"] { --dot: #a78bfa; }
+
+.sticky-dot-btn:hover { transform: scale(1.18); }
+.sticky-dot-btn.on {
+  border-color: var(--ink);
+  transform: scale(1.14);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot) 32%, transparent);
+}
+[data-theme="light"] .sticky-dot-btn {
+  border-color: rgba(15, 23, 42, 0.22);
+}
+[data-theme="light"] .sticky-dot-btn.on {
+  border-color: var(--ink);
+}
+
+.sticky-card-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.sticky-pin-btn {
+  gap: 4px;
+  background: color-mix(in srgb, var(--panel-2) 78%, transparent);
+  border-color: color-mix(in srgb, var(--sk) 26%, var(--line));
+  color: var(--ink);
+}
+.sticky-pin-btn:hover {
+  background: color-mix(in srgb, var(--sk) 20%, var(--hover));
+  border-color: color-mix(in srgb, var(--sk) 48%, var(--line-strong));
+}
+[data-theme="light"] .sticky-pin-btn {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: color-mix(in srgb, var(--sk) 40%, var(--line));
+  color: var(--ink);
+}
+[data-theme="light"] .sticky-pin-btn:hover {
+  background: #ffffff;
+  border-color: color-mix(in srgb, var(--sk) 62%, var(--line-strong));
+}
+
+[data-theme="light"] .sticky-del-btn {
+  color: var(--dim);
+}
+[data-theme="light"] .sticky-del-btn:hover {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.sticky-title {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  padding: 12px 14px 4px;
+  outline: none;
+}
+.sticky-title::placeholder {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.sticky-body {
+  flex: 1;
+  width: 100%;
+  min-height: 132px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.65;
+  padding: 4px 14px 10px;
+  resize: none;
+  outline: none;
+}
+.sticky-body::placeholder {
+  color: var(--muted);
+}
+
+[data-theme="light"] .sticky-title::placeholder,
+[data-theme="light"] .sticky-body::placeholder {
+  color: color-mix(in srgb, var(--ink) 46%, transparent);
+}
+
+.sticky-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 14px 9px;
+  border-top: 1px solid color-mix(in srgb, var(--sk) 16%, var(--line));
+  flex: none;
+}
+.sticky-meta {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dim);
+}
+[data-theme="light"] .sticky-card-foot {
+  border-top-color: color-mix(in srgb, var(--sk) 24%, var(--line));
+}
+[data-theme="light"] .sticky-meta {
+  color: color-mix(in srgb, var(--ink) 60%, transparent);
+}
+
+.sticky-add-card {
+  min-height: 244px;
+  border-radius: var(--r-lg);
+  border: 1.5px dashed var(--line-strong);
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  color: var(--dim);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  transition: border-color var(--dur-fast) var(--ease),
+              background var(--dur-fast) var(--ease),
+              color var(--dur-fast) var(--ease),
+              transform var(--dur-fast) var(--ease);
+}
+.sticky-add-card:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+[data-theme="light"] .sticky-add-card {
+  background: rgba(255, 255, 255, 0.55);
+}
+[data-theme="light"] .sticky-add-card:hover {
+  background: var(--accent-soft);
+}

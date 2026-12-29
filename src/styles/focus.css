@@ -1,0 +1,397 @@
+/* Focus Island — Pomodoro Focus Center Styles */
+
+.pomo-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pomo-path {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  word-break: break-all;
+}
+
+/* Top Hero + Stats Bento Grid */
+.pomo-top-grid {
+  margin-bottom: 16px;
+  align-items: stretch;
+}
+.pomo-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Hero Pomodoro Timer Card */
+.pomo-hero {
+  --pomo-clock: clamp(58px, 6.2vw, 76px);
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-xl);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
+  background:
+    radial-gradient(520px 260px at 50% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 72%),
+    var(--panel);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 16px;
+  padding: 28px 24px 24px;
+  transition: border-color var(--dur-mid) var(--ease), background var(--dur-mid) var(--ease);
+}
+.pomo-hero.running {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+  background:
+    radial-gradient(560px 280px at 50% -8%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 74%),
+    var(--panel);
+}
+[data-theme="light"] .pomo-hero {
+  background:
+    radial-gradient(520px 240px at 50% -12%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 70%),
+    var(--panel);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+}
+[data-theme="light"] .pomo-hero.running {
+  background:
+    radial-gradient(560px 260px at 50% -10%, color-mix(in srgb, var(--accent) 19%, transparent), transparent 72%),
+    var(--panel);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+/* Mode Segmented Switcher */
+.pomo-mode-seg {
+  height: var(--h-md);
+}
+.pomo-mode-seg button {
+  height: var(--h-sm);
+  padding: 0 14px;
+}
+.pomo-mode-seg button.on {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, var(--line));
+}
+[data-theme="light"] .pomo-mode-seg button.on {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, var(--line));
+}
+
+/* Live Status & Tabular Clock Display */
+.pomo-clock-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 0;
+}
+.pomo-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--dim);
+}
+.pomo-hero.running .pomo-status {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  color: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+[data-theme="light"] .pomo-hero.running .pomo-status {
+  color: color-mix(in srgb, var(--accent) 72%, var(--ink));
+}
+.pomo-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+.pomo-hero.running .pomo-status-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  animation: pomoPulse 1.8s var(--ease) infinite;
+}
+@keyframes pomoPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.18); opacity: 0.72; }
+}
+
+.pomo-clock-lg {
+  font-size: var(--pomo-clock);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  transition: text-shadow var(--dur-mid) var(--ease);
+}
+.pomo-hero.running .pomo-clock-lg {
+  text-shadow: 0 0 36px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+[data-theme="light"] .pomo-hero.running .pomo-clock-lg {
+  text-shadow: none;
+}
+
+.pomo-hero-prog {
+  width: 100%;
+  max-width: 280px;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.pomo-hero-prog i {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 68%, var(--info)));
+  transition: width 0.35s var(--ease);
+}
+
+/* Task / Calendar Target Dropdown */
+.pomo-target-box {
+  width: 100%;
+  max-width: 400px;
+  text-align: left;
+}
+.pomo-target-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dim);
+  margin-bottom: 6px;
+}
+.pomo-target-sel {
+  height: var(--h-md);
+  border-radius: var(--r-md);
+  padding: 0 30px 0 12px;
+  cursor: pointer;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--dim) 50%),
+    linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+.pomo-target-sel:hover {
+  border-color: var(--line-strong);
+}
+
+/* Hero Action Controls */
+.pomo-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+.pomo-actions .btn-pri,
+.pomo-actions .btn-sec {
+  height: var(--h-md);
+}
+.pomo-btn-main {
+  min-width: 136px;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+[data-theme="light"] .pomo-btn-main {
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+/* KPI Stat Cards */
+.pomo-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--dur-fast);
+}
+.pomo-kpi:hover {
+  border-color: var(--line-strong);
+}
+.pomo-kpi-ic {
+  color: color-mix(in srgb, var(--accent) 82%, var(--ink));
+  display: inline-flex;
+  align-items: center;
+}
+[data-theme="light"] .pomo-kpi-ic {
+  color: color-mix(in srgb, var(--accent) 72%, var(--ink));
+}
+.pomo-kpi-val {
+  margin-top: 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.pomo-kpi-unit {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dim);
+}
+.pomo-kpi-sub {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+/* 14-Day Focus Bar Chart Card */
+.pomo-chart-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.pomo-bars {
+  height: 132px;
+  gap: 5px;
+  margin-top: auto;
+}
+.pomo-bars button.zero i {
+  background: var(--panel-2);
+}
+.pomo-bars button.zero:hover i {
+  background: var(--hover);
+}
+.pomo-bars-axis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 7px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Bottom Panels: Work Breakdown & Session History */
+.pomo-panel {
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+}
+.pomo-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pomo-rank-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pomo-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.pomo-rank-idx {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-xs);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.pomo-rank-item:first-child .pomo-rank-idx {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  color: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+[data-theme="light"] .pomo-rank-item:first-child .pomo-rank-idx {
+  color: color-mix(in srgb, var(--accent) 72%, var(--ink));
+}
+.pomo-rank-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.pomo-rank-min {
+  font-weight: 700;
+  color: var(--dim);
+  flex: none;
+}
+
+/* Session Log List & Source Tags */
+.pomo-log-list {
+  max-height: 296px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.pomo-log-row {
+  padding: 9px 8px;
+  border-radius: var(--r-sm);
+  transition: background var(--dur-fast), border-color var(--dur-fast);
+}
+.pomo-log-row:first-child {
+  padding-top: 9px;
+}
+.pomo-log-row:hover {
+  background: var(--panel-2);
+  border-top-color: transparent;
+}
+.pomo-log-row:hover + .pomo-log-row {
+  border-top-color: transparent;
+}
+.pomo-log-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pomo-log-meta {
+  font-size: 11.5px;
+  color: var(--dim);
+  margin-top: 2px;
+}
+.pomo-log-dur {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  flex: none;
+}
+
+.pomo-src-cal { --c: var(--info); }
+.pomo-src-task { --c: var(--good); }
+.pomo-src-free { --c: var(--dim); }
+
+.pomo-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--dim);
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+  border: 1px dashed var(--line-strong);
+}
+
+@media (max-width: 860px) {
+  .pomo-bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 520px) {
+  .pomo-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+

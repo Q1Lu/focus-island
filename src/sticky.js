@@ -6,6 +6,19 @@
 
   const $ = id => document.getElementById(id);
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+
+  function syncTheme() {
+    try {
+      const db = JSON.parse(localStorage.getItem('fi_dash_v2') || '{}');
+      document.documentElement.dataset.theme = db.theme === 'light' ? 'light' : 'dark';
+      document.documentElement.dataset.accent = db.accent || 'indigo';
+    } catch {
+      document.documentElement.dataset.theme = 'dark';
+      document.documentElement.dataset.accent = 'indigo';
+    }
+  }
+  syncTheme();
+
   const loadNotes = () => {
     try {
       const v = localStorage.getItem('fi_stickies');
@@ -125,7 +138,12 @@
     invoke('hide_sticky').catch(() => {});
   });
 
+  window.addEventListener('storage', ev => {
+    if (ev.key === 'fi_dash_v2') syncTheme();
+  });
+
   listen('sticky-open', ev => {
+    syncTheme();
     notes = loadNotes();
     if (ev.payload && notes.some(n => n.id === ev.payload)) activeId = ev.payload;
     lastSelectHtml = '';

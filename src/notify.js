@@ -17,12 +17,17 @@
   function syncAccent() {
     try {
       const db = JSON.parse(localStorage.getItem('fi_dash_v2') || '{}');
+      document.documentElement.dataset.theme = db.theme === 'light' ? 'light' : 'dark';
       document.documentElement.dataset.accent = db.accent || 'indigo';
     } catch {
+      document.documentElement.dataset.theme = 'dark';
       document.documentElement.dataset.accent = 'indigo';
     }
   }
   syncAccent();
+  window.addEventListener('storage', ev => {
+    if (ev.key === 'fi_dash_v2') syncAccent();
+  });
 
   function formatNowLabel() {
     const d = new Date();

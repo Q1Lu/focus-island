@@ -1,14 +1,6 @@
-* {
-  box-sizing: border-box;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(0, 0, 0, 0.22) transparent;
-}
-*::-webkit-scrollbar { width: 6px; height: 6px; }
-*::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.20); border-radius: 999px; }
-*::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.35); }
-*::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-*::-webkit-scrollbar-corner { background: transparent; }
+/* Focus Island — Floating Sticky Notes Window (Obsidian Bento Glass, 1:1 with notes.css)
+   Requires tokens.css loaded first. Syncs data-theme & data-accent from fi_dash_v2. */
+
 html, body {
   margin: 0;
   padding: 0;
@@ -16,34 +8,62 @@ html, body {
   height: 100%;
   background: transparent;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 body { padding: 6px; }
+button, input, select, textarea { font-family: inherit; }
+
+.sk-ic {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+  flex: none;
+}
 
 .sk-win {
-  --bg: #fef08a;
-  --bar: #fde047;
-  --ink: #1f2937;
-  --dim: #57534e;
+  --sk: #facc15;
+  position: relative;
   width: 100%;
   height: 100%;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--sk) 13%, var(--panel));
   color: var(--ink);
-  border-radius: 14px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in srgb, var(--sk) 34%, var(--line));
+  box-shadow: var(--shadow-pop);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease);
 }
-.sk-win[data-color="blue"] { --bg: #dbeafe; --bar: #bfdbfe; }
-.sk-win[data-color="green"] { --bg: #dcfce7; --bar: #bbf7d0; }
-.sk-win[data-color="pink"] { --bg: #fce7f3; --bar: #fbcfe8; }
-.sk-win[data-color="purple"] { --bg: #ede9fe; --bar: #ddd6fe; }
+.sk-win::before {
+  content: "";
+  display: block;
+  height: 3px;
+  width: 100%;
+  background: var(--sk);
+  flex: none;
+}
+.sk-win[data-color="yellow"] { --sk: #facc15; }
+.sk-win[data-color="blue"]   { --sk: #60a5fa; }
+.sk-win[data-color="green"]  { --sk: #34d399; }
+.sk-win[data-color="pink"]   { --sk: #f472b6; }
+.sk-win[data-color="purple"] { --sk: #a78bfa; }
+
+[data-theme="light"] .sk-win {
+  background: color-mix(in srgb, var(--sk) 22%, #ffffff);
+  border-color: color-mix(in srgb, var(--sk) 44%, var(--line));
+}
 
 .sk-bar {
-  height: 36px;
-  background: var(--bar);
+  height: 38px;
+  background: color-mix(in srgb, var(--sk) 10%, var(--panel-2));
+  border-bottom: 1px solid color-mix(in srgb, var(--sk) 22%, var(--line));
   padding: 0 8px;
   display: flex;
   align-items: center;
@@ -52,59 +72,94 @@ body { padding: 6px; }
   cursor: move;
   flex: none;
 }
+[data-theme="light"] .sk-bar {
+  background: color-mix(in srgb, var(--sk) 30%, #ffffff);
+  border-bottom-color: color-mix(in srgb, var(--sk) 34%, var(--line));
+}
+
 .sk-left, .sk-right { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .sk-btn {
-  width: 26px;
-  height: 26px;
-  border: 0;
-  border-radius: 7px;
+  width: var(--h-sm);
+  height: var(--h-sm);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
   background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
+  color: var(--dim);
   cursor: pointer;
   display: grid;
   place-items: center;
+  flex: none;
+  transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
 }
-.sk-btn:hover { background: rgba(0, 0, 0, 0.08); }
-.sk-btn.on { background: rgba(0, 0, 0, 0.12); }
+.sk-btn:hover { background: var(--hover); color: var(--ink); }
+.sk-btn.on {
+  background: color-mix(in srgb, var(--sk) 22%, var(--panel));
+  border-color: color-mix(in srgb, var(--sk) 46%, var(--line));
+  color: color-mix(in srgb, var(--sk) 85%, var(--ink));
+}
+.sk-btn.sk-close:hover { background: var(--bad-soft); color: var(--bad); }
+[data-theme="light"] .sk-btn:hover { background: rgba(255, 255, 255, 0.72); color: var(--ink); }
+[data-theme="light"] .sk-btn.on {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: color-mix(in srgb, var(--sk) 54%, var(--line));
+  color: var(--ink);
+}
+[data-theme="light"] .sk-btn.sk-close:hover { background: var(--bad-soft); color: var(--bad); }
 
 .sk-sel {
   max-width: 148px;
-  height: 24px;
-  border: 0;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.45);
+  height: var(--h-xs);
+  border: 1px solid color-mix(in srgb, var(--sk) 24%, var(--line));
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
   color: var(--ink);
   font-size: 12px;
   font-weight: 600;
-  padding: 0 6px;
+  padding: 0 7px;
   outline: none;
   cursor: pointer;
+}
+.sk-sel:focus { border-color: var(--sk); }
+.sk-sel option { background: var(--panel); color: var(--ink); }
+[data-theme="light"] .sk-sel {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: color-mix(in srgb, var(--sk) 38%, var(--line));
 }
 
 .sk-colors {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px 2px;
+  padding: 8px 12px 2px;
   flex: none;
 }
 .sk-dot {
+  --dot: #facc15;
   width: 14px;
   height: 14px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(0, 0, 0, 0.22);
+  border-radius: var(--r-pill);
+  background: var(--dot);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
   cursor: pointer;
   padding: 0;
+  transition: transform var(--dur-fast) var(--ease), border-color var(--dur-fast), box-shadow var(--dur-fast);
 }
-.sk-dot[data-c="yellow"] { background: #fde047; }
-.sk-dot[data-c="blue"] { background: #93c5fd; }
-.sk-dot[data-c="green"] { background: #86efac; }
-.sk-dot[data-c="pink"] { background: #f9a8d4; }
-.sk-dot[data-c="purple"] { background: #c4b5fd; }
-.sk-dot.on { border-color: #111; transform: scale(1.15); }
-.sk-hint { margin-left: auto; font-size: 10.5px; color: var(--dim); opacity: 0.75; }
+.sk-dot[data-c="yellow"] { --dot: #facc15; }
+.sk-dot[data-c="blue"]   { --dot: #60a5fa; }
+.sk-dot[data-c="green"]  { --dot: #34d399; }
+.sk-dot[data-c="pink"]   { --dot: #f472b6; }
+.sk-dot[data-c="purple"] { --dot: #a78bfa; }
+.sk-dot:hover { transform: scale(1.18); }
+.sk-dot.on {
+  border-color: var(--ink);
+  transform: scale(1.14);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot) 32%, transparent);
+}
+[data-theme="light"] .sk-dot { border-color: rgba(15, 23, 42, 0.22); }
+[data-theme="light"] .sk-dot.on { border-color: var(--ink); }
+
+.sk-hint { margin-left: auto; font-size: 10.5px; font-weight: 600; color: var(--muted); }
+[data-theme="light"] .sk-hint { color: color-mix(in srgb, var(--ink) 52%, transparent); }
 
 .sk-title {
   border: 0;
@@ -112,20 +167,27 @@ body { padding: 6px; }
   color: var(--ink);
   font-size: 15px;
   font-weight: 800;
-  padding: 8px 12px 4px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  padding: 10px 14px 4px;
   outline: none;
   flex: none;
 }
-.sk-title::placeholder { color: var(--dim); opacity: 0.55; }
+.sk-title::placeholder { color: var(--muted); font-weight: 700; }
 
 .sk-body {
   flex: 1;
   border: 0;
   background: transparent;
   color: var(--ink);
-  font: 13.5px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
-  padding: 4px 12px 12px;
+  font: 13.5px/1.65 var(--font-sans);
+  padding: 4px 14px 14px;
   resize: none;
   outline: none;
 }
-.sk-body::placeholder { color: var(--dim); opacity: 0.55; }
+.sk-body::placeholder { color: var(--muted); }
+
+[data-theme="light"] .sk-title::placeholder,
+[data-theme="light"] .sk-body::placeholder {
+  color: color-mix(in srgb, var(--ink) 46%, transparent);
+}

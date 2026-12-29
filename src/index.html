@@ -1,9 +1,11 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="dark" data-accent="indigo">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Focus Island</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,7 +22,7 @@
       <div class="is-stage">
         <button class="is-arrow l" data-is="prev" title="上一頁">‹</button>
 
-        <!-- ☀️ 今天 -->
+        <!-- 今天 -->
         <div class="is-pane" data-pane="today">
           <div class="is-col l" id="isTdL"></div>
           <div class="is-col r">
@@ -31,7 +33,7 @@
           </div>
         </div>
 
-        <!-- 📋 待辦（Google Tasks） -->
+        <!-- 待辦（Google Tasks） -->
         <div class="is-pane col" data-pane="tasks">
           <div class="tk-bar" id="isTkBar"></div>
           <ul class="is-list tk-list" id="isTkList"></ul>
@@ -39,7 +41,9 @@
             <input id="isTkAddText" class="is-in tk-name" placeholder="Task 名稱" autocomplete="off" required>
             <div class="tk-dt-wrap">
               <input id="isTkAddDateTxt" type="text" class="is-in tk-dt" placeholder="YYYY/MM/DD" maxlength="10" inputmode="numeric" autocomplete="off" title="截止日期 (YYYY/MM/DD)">
-              <button type="button" class="tk-dt-btn" id="isTkDatePick" title="開啟月曆選擇日期">📅</button>
+              <button type="button" class="tk-dt-btn" id="isTkDatePick" title="開啟月曆選擇日期">
+                <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+              </button>
               <input id="isTkAddDate" type="date" class="tk-dt-native" tabindex="-1" aria-hidden="true">
             </div>
             <input id="isTkAddTime" type="time" class="is-in tk-tm" title="截止時間（寫入備註）">
@@ -47,22 +51,22 @@
           </form>
         </div>
 
-        <!-- 🍅 專注（番茄鐘） -->
+        <!-- 專注（番茄鐘） -->
         <div class="is-pane" data-pane="focus">
           <div class="is-col l" id="isFcL"></div>
           <div class="is-col r" id="isFcR"></div>
         </div>
 
-        <!-- 💧 喝水 -->
+        <!-- 喝水 -->
         <div class="is-pane" data-pane="water">
           <div class="is-col l" id="isWtL"></div>
           <div class="is-col r" id="isWtR"></div>
         </div>
 
-        <!-- 📅 行程（Google Calendar） -->
+        <!-- 行程（Google Calendar） -->
         <div class="is-pane col" data-pane="cal" id="isCal"></div>
 
-        <!-- ✨ Gemini -->
+        <!-- Gemini -->
         <div class="is-pane col" data-pane="gemini" id="isGem"></div>
 
         <button class="is-arrow r" data-is="next" title="下一頁">›</button>

@@ -1,0 +1,701 @@
+/* Focus Island — Money & Budget View Styles (Obsidian Bento Glass) */
+
+/* ---------- Header & Month / Option B Controls ---------- */
+.money-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.money-month-in {
+  height: var(--h-md);
+  padding: 0 11px;
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  cursor: pointer;
+  transition: background var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.money-month-in:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+.money-month-in:focus {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.money-opt-btn {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-2));
+  color: color-mix(in srgb, var(--accent) 68%, var(--ink));
+}
+.money-opt-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+}
+[data-theme="light"] .money-opt-btn {
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
+  color: color-mix(in srgb, var(--accent) 82%, var(--ink));
+}
+[data-theme="light"] .money-opt-btn:hover {
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  border-color: var(--accent);
+}
+.money-opt-ic {
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* ---------- Sheet Summary Strip ---------- */
+.sheet-summary {
+  --money-out: #fb923c;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+[data-theme="light"] .sheet-summary {
+  --money-out: #ea580c;
+}
+.sheet-stat {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color var(--dur-fast);
+}
+.sheet-stat:hover {
+  border-color: var(--line-strong);
+}
+.sheet-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.sheet-stat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c, var(--accent));
+  flex: none;
+}
+.sheet-stat-dot.is-out { --c: var(--money-out); }
+.sheet-stat-dot.is-in { --c: var(--good); }
+.sheet-stat-dot.is-bad { --c: var(--bad); }
+.sheet-stat-dot.is-info { --c: var(--accent); }
+.sheet-stat .v {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.sheet-stat .v.good { color: var(--good); }
+.sheet-stat .v.bad { color: var(--bad); }
+.sheet-stat-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ---------- Sheet Toolbar ---------- */
+.money-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.money-search {
+  max-width: 240px;
+  height: var(--h-md);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+.money-cat-sel {
+  height: var(--h-md);
+  padding: 0 28px 0 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--dim) 50%),
+    linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  transition: border-color var(--dur-fast), background-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.money-cat-sel:hover {
+  border-color: var(--line-strong);
+  background-color: var(--panel-2);
+}
+.money-cat-sel:focus {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.money-cat-sel option {
+  background: var(--panel);
+  color: var(--ink);
+}
+.money-filter-reset {
+  height: var(--h-md);
+}
+
+/* ---------- Spreadsheet Table ---------- */
+.sheet-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+.sheet-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 820px;
+  font-size: 13px;
+}
+.sheet-table th {
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--dim);
+  padding: 10px 10px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.sheet-table th.col-date { width: 132px; }
+.sheet-table th.col-type { width: 106px; }
+.sheet-table th.col-cat { width: 130px; }
+.sheet-table th.col-pay { width: 124px; }
+.sheet-table th.col-amt { width: 114px; text-align: right; }
+.sheet-table th.col-memo { width: 156px; }
+.sheet-table th.col-act { width: 52px; text-align: center; }
+
+.sheet-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.sheet-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.sheet-table tbody tr:not(.sheet-add-row):hover {
+  background: color-mix(in srgb, var(--panel-2) 65%, transparent);
+}
+.sheet-add-row td {
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
+  padding: 9px 7px;
+}
+[data-theme="light"] .sheet-add-row td {
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+  border-bottom-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+}
+.sheet-table .sheet-in,
+.sheet-table .fi-date-box .fi-date-txt {
+  height: var(--h-sm);
+  font-size: 12.5px;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  padding: 0 8px;
+}
+.sheet-table .fi-date-box .fi-date-txt {
+  padding-right: 26px;
+}
+.sheet-table .sheet-in:hover,
+.sheet-table .fi-date-box .fi-date-txt:hover {
+  border-color: var(--line-strong);
+}
+.sheet-table .sheet-in:focus,
+.sheet-table .fi-date-box .fi-date-txt:focus {
+  border-color: var(--accent);
+  background: var(--panel);
+  box-shadow: var(--focus-ring);
+}
+.sheet-table .sheet-amt-in {
+  text-align: right;
+}
+.sheet-submit-btn {
+  width: 100%;
+  height: var(--h-sm);
+  padding: 0;
+  border-radius: var(--r-sm);
+}
+
+.sheet-date-cell {
+  white-space: nowrap;
+}
+.sheet-note-cell {
+  font-weight: 600;
+  color: var(--ink);
+}
+.sheet-memo-cell {
+  max-width: 156px;
+}
+.sheet-table .sheet-type-sel {
+  font-weight: 700;
+  color: color-mix(in srgb, var(--c, var(--accent)) 86%, var(--ink));
+  background: color-mix(in srgb, var(--c, var(--accent)) 13%, var(--panel));
+  border-color: color-mix(in srgb, var(--c, var(--accent)) 36%, var(--line));
+}
+[data-theme="light"] .sheet-table .sheet-type-sel {
+  color: color-mix(in srgb, var(--c, var(--accent)) 68%, var(--ink));
+  background: color-mix(in srgb, var(--c, var(--accent)) 11%, var(--panel));
+  border-color: color-mix(in srgb, var(--c, var(--accent)) 34%, var(--line));
+}
+.sheet-amt-cell {
+  text-align: right;
+  font-weight: 800;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--c, var(--ink)) 84%, var(--ink));
+}
+[data-theme="light"] .sheet-amt-cell {
+  color: color-mix(in srgb, var(--c, var(--ink)) 62%, var(--ink));
+}
+.sheet-amt-cell.is-inc,
+[data-theme="light"] .sheet-amt-cell.is-inc {
+  color: var(--good);
+}
+.sheet-act-cell {
+  text-align: center;
+}
+.sheet-del-btn {
+  width: var(--h-sm);
+  height: var(--h-sm);
+  margin: 0 auto;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dim);
+  display: grid;
+  place-items: center;
+  transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
+}
+.sheet-del-btn:hover {
+  background: var(--bad-soft);
+  border-color: color-mix(in srgb, var(--bad) 32%, transparent);
+  color: var(--bad);
+}
+.sheet-empty {
+  text-align: center;
+  padding: 36px 16px;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+/* ---------- Charts Dashboard Layout & KPIs ---------- */
+.money-charts-view {
+  --money-out: #fb923c;
+}
+[data-theme="light"] .money-charts-view {
+  --money-out: #ea580c;
+}
+.money-kpi-grid,
+.money-chart-grid {
+  margin-bottom: 14px;
+}
+.money-kpi-val {
+  margin: 8px 0 6px;
+}
+.kpi-card.hero-grad .money-kpi-val {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.22);
+}
+.money-kpi-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.money-kpi-sep {
+  opacity: 0.45;
+}
+.money-hero-warn {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.money-pay-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+.money-pay-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.money-pay-name {
+  min-width: 0;
+  flex: 1;
+}
+.money-pay-bar {
+  width: 52px;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--panel-2);
+  overflow: hidden;
+  flex: none;
+}
+.money-pay-bar i {
+  display: block;
+  height: 100%;
+  width: var(--w, 0%);
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+
+/* ---------- Chart 1: Donut ---------- */
+.donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.donut-svg {
+  width: 158px;
+  height: 158px;
+  flex: none;
+}
+.donut-track {
+  fill: none;
+  stroke: var(--panel-2);
+  stroke-width: 18;
+}
+.donut-seg {
+  fill: none;
+  stroke-width: 18;
+  transition: opacity var(--dur-fast);
+}
+.donut-sub {
+  fill: var(--dim);
+  font-size: 11px;
+  font-weight: 600;
+}
+.donut-val {
+  fill: var(--ink);
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.donut-val.is-compact {
+  font-size: 13.5px;
+}
+.donut-legend {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 150px;
+}
+.leg-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  font-size: 12.5px;
+  color: var(--ink);
+  text-align: left;
+  transition: background var(--dur-fast);
+}
+.leg-btn:hover,
+.leg-btn.on {
+  background: var(--panel-2);
+}
+.leg-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c, var(--accent));
+  flex: none;
+}
+.leg-pct {
+  min-width: 30px;
+  text-align: right;
+}
+
+/* ---------- Chart 2: 6-Month Comparison ---------- */
+.money-legend-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.money-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.money-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  flex: none;
+}
+.money-legend-dot.is-in { background: var(--good); }
+.money-legend-dot.is-out { background: var(--money-out); }
+
+.money-compare-chart {
+  gap: 12px;
+  padding: 10px 8px 0;
+  background-image: linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+  background-size: 100% 33.33%;
+}
+.money-compare-col {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: var(--r-xs) var(--r-xs) 0 0;
+  transition: background var(--dur-fast);
+}
+.money-compare-col:hover {
+  background: color-mix(in srgb, var(--panel-2) 65%, transparent);
+}
+.money-compare-bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+  width: 100%;
+}
+.money-bar-in,
+.money-bar-out {
+  width: 13px;
+  height: var(--h, 3%);
+  border-radius: 5px 5px 0 0;
+  transition: height 0.25s var(--ease), opacity var(--dur-fast);
+}
+.money-bar-in {
+  background: var(--good);
+}
+.money-bar-out {
+  background: var(--money-out);
+}
+.money-bar-in.is-zero,
+.money-bar-out.is-zero {
+  opacity: 0.24;
+}
+.money-compare-labels {
+  display: flex;
+  justify-content: space-around;
+  margin-top: 7px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.money-compare-lbl {
+  flex: 1;
+  text-align: center;
+}
+.money-compare-lbl.is-cur {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+/* ---------- Chart 3: Daily Spending ---------- */
+.money-day-pill {
+  display: inline-flex;
+  align-items: center;
+  height: var(--h-xs);
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.money-daily-chart {
+  background-image: linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+  background-size: 100% 33.33%;
+}
+.money-daily-chart i {
+  height: var(--h, 4%);
+}
+.money-daily-chart button.zero i {
+  height: 3px;
+  background: var(--line-strong);
+  opacity: 0.55;
+}
+.money-daily-chart button.zero:hover i,
+.money-daily-chart button.zero.on i {
+  height: 5px;
+  background: var(--accent);
+  opacity: 0.85;
+}
+.money-daily-chart button.fut i {
+  height: 3px;
+  background: var(--panel-2);
+  opacity: 0.6;
+}
+.money-daily-axis {
+  margin-top: 7px;
+}
+
+/* ---------- Chart 4: Category Budget Progress ---------- */
+.money-budget-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 212px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.money-budget-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.money-cat-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c, var(--accent));
+  flex: none;
+}
+.money-over-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+/* ---------- Chart 5: Fixed Bills ---------- */
+.money-bill-list .money-bill-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+[data-theme="light"] .money-bill-list .chk-btn.done {
+  color: #fff;
+}
+.money-empty-msg {
+  padding: 12px 0;
+}
+
+/* ---------- Chart 6: Savings Goal Accelerator ---------- */
+.money-goal-sim-head {
+  margin-bottom: 6px;
+}
+.range-in {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.money-goal-range {
+  margin-bottom: 12px;
+}
+.money-goal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.money-goal-head {
+  margin-bottom: 5px;
+}
+.money-goal-foot {
+  margin-top: 5px;
+}
+.money-goal-foot .sheet-del-btn {
+  width: var(--h-xs);
+  height: var(--h-xs);
+  margin: 0;
+  border-radius: var(--r-xs);
+}
+
+/* ---------- Modals & Inline Custom Option Strip ---------- */
+.money-modal-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.money-inline-add {
+  background: var(--panel-2);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.money-inline-add[hidden] {
+  display: none;
+}
+.money-inline-add-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.money-inline-add-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.money-inline-add-in {
+  flex: 1;
+  height: var(--h-sm);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  padding: 0 9px;
+  font-size: 12.5px;
+  outline: none;
+}
+.money-inline-add-in:focus {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1120px) {
+  .sheet-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .sheet-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .money-search {
+    max-width: none;
+    flex: 1;
+  }
+}
