@@ -52,14 +52,57 @@
     return full.map(k => byKey.get(k));
   }
 
+  const CAL_SUB_KEYS = new Set(['tasks', 'countdown']);
+
   function renderNav() {
     const openTasks = getAllTasks().filter(x => !x.done).length;
-    $('#sbNav').innerHTML = getOrderedNavItems().map(([k, icon, label]) => `
-      <button class="sb-item${UI.view === k ? ' on' : ''}" draggable="true" data-navkey="${k}" data-act="view" data-id="${k}" title="${label}（可拖曳調整順序）">
-        ${ic(icon)}<span>${label}</span>
-        ${k === 'tasks' && openTasks ? `<span class="sb-badge num">${openTasks}</span>` : ''}
-      </button>
-    `).join('');
+    const cdCount = (DB.countdowns || []).length;
+    const folderOpen = DB.calFolderOpen !== false;
+    const items = getOrderedNavItems();
+    const byKey = new Map(items.map(it => [it[0], it]));
+
+    const renderSubItem = k => {
+      const it = byKey.get(k);
+      if (!it) return '';
+      const [, icon, label] = it;
+      const badge = k === 'tasks' && openTasks
+        ? `<span class="sb-badge num">${openTasks}</span>`
+        : k === 'countdown' && cdCount
+          ? `<span class="sb-badge num">${cdCount}</span>`
+          : '';
+      return `
+        <button class="sb-item sb-sub-item${UI.view === k ? ' on' : ''}" data-act="view" data-id="${k}" title="${label}">
+          ${ic(icon)}<span>${label}</span>${badge}
+        </button>
+      `;
+    };
+
+    $('#sbNav').innerHTML = items.map(([k, icon, label]) => {
+      if (CAL_SUB_KEYS.has(k)) return '';
+      if (k === 'cal') {
+        const calActive = UI.view === 'cal';
+        const childActive = CAL_SUB_KEYS.has(UI.view);
+        return `
+          <div class="sb-folder${folderOpen ? ' open' : ''}">
+            <div class="sb-folder-row">
+              <button class="sb-item sb-folder-head${calActive ? ' on' : childActive ? ' child-on' : ''}" draggable="true" data-navkey="cal" data-act="view" data-id="cal" title="行事曆（整合行程・待辦・倒數日，可拖曳排序）">
+                ${ic(icon)}<span>行事曆</span>
+              </button>
+              <button class="sb-folder-chev${folderOpen ? '' : ' closed'}" data-act="toggleCalFolder" title="${folderOpen ? '收合待辦與倒數日' : '展開待辦與倒數日'}" aria-label="展開或收合行事曆資料夾">▾</button>
+            </div>
+            <div class="sb-sub-wrap"${folderOpen ? '' : ' hidden'}>
+              ${renderSubItem('tasks')}
+              ${renderSubItem('countdown')}
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <button class="sb-item${UI.view === k ? ' on' : ''}" draggable="true" data-navkey="${k}" data-act="view" data-id="${k}" title="${label}（可拖曳調整順序）">
+          ${ic(icon)}<span>${label}</span>
+        </button>
+      `;
+    }).join('');
     $('#btnSettingsNav')?.classList.toggle('on', UI.view === 'settings');
   }
 

@@ -55,7 +55,17 @@
     if (ctx) ctx.hidden = true;
 
     switch (act) {
-      case 'view': UI.view = id; $('#viewport').scrollTop = 0; render(); return;
+      case 'view':
+        UI.view = id;
+        if (id === 'tasks' || id === 'countdown') DB.calFolderOpen = true;
+        $('#viewport').scrollTop = 0;
+        render();
+        return;
+      case 'toggleCalFolder':
+        DB.calFolderOpen = DB.calFolderOpen === false;
+        saveDB();
+        renderNav();
+        return;
       case 'accent': DB.accent = id; saveDB(); applyTheme(); return;
       case 'pomo': togglePomo(); return;
       case 'focusTask': togglePomo(id, 'task'); showToast(`開始專注待辦：${id}`); return;

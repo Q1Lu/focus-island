@@ -200,6 +200,7 @@
     cdCat: 'all',
     calMode: 'month',
     calFilterOpen: true,
+    calLayers: { ev: true, tk: true, cd: true },
     calMonth: T0.slice(0, 7),
     calSel: T0,
     moneyTab: 'sheet',
