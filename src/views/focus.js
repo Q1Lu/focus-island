@@ -2,28 +2,40 @@
 (() => {
   const FI = window.FI;
   const {
-    $, pad, todayStr, addDays, esc, ic, uid, fmtMMSS,
-    P, store, savePomo, savePomoLogs, getAllTasks, getEventsForDate, pLeftMs,
+    $, pad, todayStr, addDays, esc, ic, uid, jget,
+    P, store, savePomo, savePomoLogs, getAllTasks, getEventsForDate,
+    isCountup, pModeDurMs, pLeftMs, pElapsedMs, pDisplayMs, fmtPomoClock, stopPomoAlarmFromDash,
     renderSidebarPomo, showToast, render
   } = FI;
-
-  const modeTotalMs = mode => (mode === 'short' ? 5 : mode === 'long' ? 15 : 25) * 60e3;
 
   function renderFocus() {
     const t = todayStr();
     const openTks = getAllTasks().filter(x => !x.done);
     const todayEvs = getEventsForDate(t);
     const curTargetKey = P.targetKey || (P.todoId ? `task:${P.todoId}` : '');
+    const isSet = jget('fi_set', {});
+    const focusMin = Math.max(1, Number(isSet.focusMin) || 25);
+    const shortMin = Math.max(1, Number(isSet.shortMin) || 5);
+    const longMin = Math.max(1, Number(isSet.longMin) || 15);
 
-    const totalMs = modeTotalMs(P.mode);
-    const leftMs = pLeftMs();
-    const elapsedMs = Math.max(0, totalMs - leftMs);
-    const pct = Math.round(Math.max(0, Math.min(1, elapsedMs / totalMs)) * 100);
-    const modeLabel = P.mode === 'short' ? '短休息' : P.mode === 'long' ? '長休息' : '專注模式';
-    const statusText = P.running ? `${modeLabel}進行中` : (elapsedMs >= 1000 ? `${modeLabel}已暫停` : `${modeLabel}就緒`);
-    const mainBtnLabel = P.mode === 'focus'
-      ? (P.running ? '暫停專注' : '開始專注')
-      : (P.running ? '暫停休息' : '開始休息');
+    const up = isCountup();
+    const totalMs = pModeDurMs(P.mode);
+    const dispMs = pDisplayMs();
+    const elapsedMs = pElapsedMs();
+    const pct = up
+      ? (P.running || elapsedMs >= 500 ? Math.max(6, Math.round(((elapsedMs % (60 * 60e3)) / (60 * 60e3)) * 100)) : 0)
+      : Math.round(Math.max(0, Math.min(1, elapsedMs / totalMs)) * 100);
+    const modeLabel = up ? '正向計時' : P.mode === 'short' ? '短休息' : P.mode === 'long' ? '長休息' : '專注模式';
+    const statusText = up
+      ? (P.running ? '正向計時中（不自動中斷）' : elapsedMs >= 1000 ? '正向計時已暫停' : '正向計時就緒')
+      : (P.running ? `${modeLabel}進行中` : (elapsedMs >= 1000 ? `${modeLabel}已暫停` : `${modeLabel}就緒`));
+    const mainBtnLabel = up
+      ? (P.running ? '暫停計時' : '開始正向計時')
+      : P.mode === 'focus'
+        ? (P.running ? '暫停專注' : '開始專注')
+        : (P.running ? '暫停休息' : '開始休息');
+
+    const activeAlarm = jget('fi_pomo_alarm', null);
 
     const todayLogs = store.pomoLogs.filter(x => x.date === t);
     const todayMin = todayLogs.reduce((s, x) => s + (x.min || 0), 0);
@@ -67,12 +79,24 @@
         </div>
       </div>
 
+      ${activeAlarm ? `
+        <div class="pomo-alarm-banner">
+          <span class="pomo-alarm-ic">${ic('bell', 'ic-sm')}</span>
+          <div class="sp">
+            <div class="pomo-alarm-title">${esc(activeAlarm.title || '番茄鐘時間到！')}</div>
+            <div class="pomo-alarm-body">${esc(activeAlarm.body || '鬧鈴持續響鈴中，點擊右側按鈕停止')}</div>
+          </div>
+          <button class="btn-pri pomo-alarm-stop-btn" data-act="pomoStopAlarm">停止鬧鈴</button>
+        </div>
+      ` : ''}
+
       <div class="grid g-main-side pomo-top-grid">
         <section class="card pomo-hero${P.running ? ' running' : ''}" data-mode="${esc(P.mode || 'focus')}">
           <div class="seg pomo-mode-seg">
-            <button class="${P.mode === 'focus' ? 'on' : ''}" data-act="pomoMode" data-id="focus">專注 25 分</button>
-            <button class="${P.mode === 'short' ? 'on' : ''}" data-act="pomoMode" data-id="short">短休 5 分</button>
-            <button class="${P.mode === 'long' ? 'on' : ''}" data-act="pomoMode" data-id="long">長休 15 分</button>
+            <button class="${P.mode === 'focus' ? 'on' : ''}" data-act="pomoMode" data-id="focus">專注 ${focusMin} 分</button>
+            <button class="${P.mode === 'countup' ? 'on' : ''}" data-act="pomoMode" data-id="countup">正向計時</button>
+            <button class="${P.mode === 'short' ? 'on' : ''}" data-act="pomoMode" data-id="short">短休 ${shortMin} 分</button>
+            <button class="${P.mode === 'long' ? 'on' : ''}" data-act="pomoMode" data-id="long">長休 ${longMin} 分</button>
           </div>
 
           <div class="pomo-clock-wrap">
@@ -80,7 +104,7 @@
               <span class="pomo-status-dot"></span>
               <span>${statusText}</span>
             </div>
-            <div class="pomo-clock-lg num">${fmtMMSS(leftMs)}</div>
+            <div class="pomo-clock-lg num">${fmtPomoClock(dispMs, up)}</div>
             <div class="pomo-hero-prog"><i style="width:${pct}%"></i></div>
           </div>
 
@@ -171,7 +195,7 @@
                   <span class="cat-tag ${sm.cls}">${sm.label}</span>
                   <div class="sp ell">
                     <div class="pomo-log-title ell">${esc(l.title || '自由專注')}</div>
-                    <div class="pomo-log-meta num">${esc(l.date)}${l.startAt ? ` ・ ${fmtTs(l.startAt)} - ${fmtTs(l.at)}` : ''}</div>
+                    <div class="pomo-log-meta num">${esc(l.date)}${l.startAt ? ` ・ ${fmtTs(l.startAt)} - ${fmtTs(l.at)}` : ''}${l.mode === 'countup' ? ' ・ 正向' : ''}</div>
                   </div>
                   <span class="pomo-log-dur num">${l.min} 分</span>
                   <button class="icon-btn del" data-act="delPomoLog" data-id="${esc(l.id)}" title="刪除紀錄">${ic('trash', 'ic-sm')}</button>
@@ -187,12 +211,19 @@
   FI.registerView('focus', {
     render: renderFocus,
     actions: {
+      pomoStopAlarm() {
+        stopPomoAlarmFromDash();
+        showToast('已停止番茄鐘鬧鈴');
+        render();
+      },
       pomoMode(id) {
         P.mode = id;
         P.running = false;
         P.endAt = 0;
         P.startAt = 0;
-        P.remMs = modeTotalMs(id);
+        P.elapsedMs = 0;
+        P.resumedAt = 0;
+        P.remMs = id === 'countup' ? 0 : pModeDurMs(id);
         savePomo();
         renderSidebarPomo();
         render();
@@ -201,20 +232,33 @@
         P.running = false;
         P.endAt = 0;
         P.startAt = 0;
-        P.remMs = modeTotalMs(P.mode);
+        P.elapsedMs = 0;
+        P.resumedAt = 0;
+        P.remMs = isCountup() ? 0 : pModeDurMs(P.mode);
         savePomo();
         renderSidebarPomo();
         render();
       },
       pomoFinishNow() {
-        const totalMs = modeTotalMs(P.mode);
-        const elapsedMs = Math.max(0, totalMs - pLeftMs());
+        const up = isCountup();
+        const elapsedMs = pElapsedMs();
+        if (up && elapsedMs < 5000) {
+          P.running = false;
+          P.elapsedMs = 0;
+          P.resumedAt = 0;
+          P.startAt = 0;
+          savePomo();
+          showToast('正向計時未滿 5 秒，已重設');
+          render();
+          return;
+        }
         const loggedMin = Math.max(1, Math.round(elapsedMs / 60000));
         const now = Date.now();
         store.pomoLogs.push({
           id: uid(),
           date: todayStr(),
           min: loggedMin,
+          mode: up ? 'countup' : P.mode,
           title: P.todoTitle || '',
           source: P.source || (P.todoTitle ? 'task' : 'free'),
           startAt: P.startAt || (now - elapsedMs),
@@ -223,10 +267,12 @@
         P.running = false;
         P.endAt = 0;
         P.startAt = 0;
-        P.remMs = totalMs;
+        P.elapsedMs = 0;
+        P.resumedAt = 0;
+        P.remMs = up ? 0 : pModeDurMs(P.mode);
         savePomo();
         savePomoLogs();
-        showToast(`已記錄 ${loggedMin} 分鐘專注${P.todoTitle ? `（${P.todoTitle}）` : ''}`);
+        showToast(`已記錄 ${loggedMin} 分鐘${up ? '正向' : ''}專注${P.todoTitle ? `（${P.todoTitle}）` : ''}`);
         render();
       },
       delPomoLog(id) {
@@ -273,13 +319,15 @@
       return false;
     },
     onTick() {
-      const left = pLeftMs();
+      const up = isCountup();
+      const disp = pDisplayMs();
       const clk = $('.pomo-clock-lg');
-      if (clk) clk.textContent = fmtMMSS(left);
+      if (clk) clk.textContent = fmtPomoClock(disp, up);
       const prog = $('.pomo-hero-prog i');
       if (prog) {
-        const total = modeTotalMs(P.mode);
-        const pct = Math.round(Math.max(0, Math.min(1, (total - left) / total)) * 100);
+        const pct = up
+          ? (P.running || disp >= 500 ? Math.max(6, Math.round(((disp % (60 * 60e3)) / (60 * 60e3)) * 100)) : 0)
+          : Math.round(Math.max(0, Math.min(1, pElapsedMs() / pModeDurMs(P.mode))) * 100);
         prog.style.width = `${pct}%`;
       }
     }

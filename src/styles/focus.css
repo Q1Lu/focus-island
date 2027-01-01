@@ -17,6 +17,52 @@
   word-break: break-all;
 }
 
+/* Ringing Alarm Banner */
+@keyframes pomoAlarmPulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 45%, transparent); }
+  50% { box-shadow: 0 0 0 6px transparent; }
+}
+.pomo-alarm-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in srgb, var(--bad) 48%, var(--line));
+  background: color-mix(in srgb, var(--bad) 14%, var(--panel));
+  box-shadow: var(--shadow-sm);
+}
+.pomo-alarm-ic {
+  width: var(--h-md);
+  height: var(--h-md);
+  border-radius: var(--r-md);
+  background: var(--bad);
+  color: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  flex: none;
+  animation: pomoAlarmPulse 1.1s ease-in-out infinite;
+}
+.pomo-alarm-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.pomo-alarm-body {
+  font-size: 12.5px;
+  color: var(--dim);
+  margin-top: 2px;
+}
+.pomo-alarm-stop-btn {
+  background: var(--bad);
+  border-color: transparent;
+  color: var(--accent-ink);
+}
+.pomo-alarm-stop-btn:hover {
+  background: color-mix(in srgb, var(--bad) 85%, var(--ink));
+}
+
 /* Top Hero + Stats Bento Grid */
 .pomo-top-grid {
   margin-bottom: 16px;

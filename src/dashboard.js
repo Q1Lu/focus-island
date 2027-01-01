@@ -329,7 +329,13 @@
         if (h) {
           const d = todayStr();
           DB.habitLogs[d] = DB.habitLogs[d] || {};
-          DB.habitLogs[d][h.id] = Math.min(h.goal || 1, (DB.habitLogs[d][h.id] || 0) + (h.step || 1));
+          const next = Math.min(h.goal || 1, (DB.habitLogs[d][h.id] || 0) + (h.step || 1));
+          DB.habitLogs[d][h.id] = next;
+          if (h.id === 'water') {
+            const wLogs = jget('fi_water_logs', {});
+            wLogs[d] = next;
+            FI.jset('fi_water_logs', wLogs);
+          }
           saveDB();
           render();
         }
@@ -387,6 +393,8 @@
     } else if (ev.key === 'fi_pomo_logs') {
       store.pomoLogs = jget('fi_pomo_logs', []);
       if (UI.view === 'focus' || UI.view === 'today') render();
+    } else if (ev.key === 'fi_pomo_alarm') {
+      if (UI.view === 'focus') render();
     } else if (ev.key === 'fi_water_logs') {
       const ae = document.activeElement;
       if (UI.view === 'today' && !(ae && /INPUT|TEXTAREA/.test(ae.tagName))) render();
@@ -401,19 +409,23 @@
   render();
   syncGoogle(false);
   setInterval(() => {
-    if (P.running && pLeftMs() <= 0) {
-      const mins = P.mode === 'short' ? 5 : P.mode === 'long' ? 15 : 25;
+    // 倒數結束由動態島主循環統一觸發鬧鈴與記錄；此處僅於動態島未接手超過 2 秒時做備援
+    if (P.running && !FI.isCountup() && (P.endAt - Date.now()) <= -2000) {
+      const mins = Math.round(FI.pModeDurMs(P.mode) / 60e3);
       const now = Date.now();
+      const finishedMode = P.mode;
+      const finishedTitle = P.todoTitle || '';
       P.running = false;
       P.endAt = 0;
       P.remMs = mins * 60e3;
-      if (P.mode === 'focus') {
+      if (finishedMode === 'focus') {
         store.pomoLogs.push({
           id: uid(),
           date: todayStr(),
           min: mins,
-          title: P.todoTitle || '',
-          source: P.source || (P.todoTitle ? 'task' : 'free'),
+          mode: 'focus',
+          title: finishedTitle,
+          source: P.source || (finishedTitle ? 'task' : 'free'),
           startAt: P.startAt || (now - mins * 60e3),
           at: now
         });
@@ -421,18 +433,14 @@
       }
       P.startAt = 0;
       savePomo();
-      showToast(P.mode === 'focus' ? `專注時間到！已記錄 ${mins} 分鐘` : '休息結束，準備開始下一輪專注！');
-      invoke('show_notification', {
-        payload: {
-          id: uid(),
-          title: P.todoTitle ? `專注完成：${P.todoTitle}` : '專注時間到',
-          body: P.mode === 'focus' ? `已完成 ${mins} 分鐘專注，起來休息一下吧` : '休息結束，準備開始下一輪專注',
-          time_label: '',
-          kind: 'pomo',
-          task_id: null,
-          list_id: null
-        }
-      }).catch(() => {});
+      const alarmTitle = finishedMode === 'focus'
+        ? (finishedTitle ? `專注時間到：${finishedTitle}` : '專注時間到！')
+        : '休息結束！';
+      const alarmBody = finishedMode === 'focus'
+        ? `已完成 ${mins} 分鐘專注，起來休息一下吧`
+        : '準備好進入下一輪專注了嗎？';
+      FI.jset('fi_pomo_alarm', { id: uid(), title: alarmTitle, body: alarmBody, test: true, startedAt: now });
+      showToast(alarmTitle);
       if (UI.view === 'focus' || UI.view === 'today') render();
     }
     views[UI.view]?.onTick?.();

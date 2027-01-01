@@ -2,7 +2,7 @@
 (() => {
   const FI = window.FI;
   const {
-    invoke, T0, todayStr, parseDate, addDays, daysInMonth, ymd,
+    invoke, pad, T0, todayStr, parseDate, addDays, daysInMonth, ymd,
     parseSlashDate, uid, jget, jset, rnd, parseTaskTime, taskDeadlineMs
   } = FI;
 
@@ -137,8 +137,19 @@
   const saveDB = () => jset('fi_dash_v2', DB);
 
   /* ---------- Mutable Shared Store (Arrays/Primitives shared safely across modules) ---------- */
+  // 同步 fi_set 的喝水目標與單位到 water 習慣，避免 ml 與「杯」單位不一致導致喝水提醒誤判已達標
+  const _initSet = jget('fi_set', null);
+  if (_initSet && Array.isArray(DB.habits)) {
+    const _wh = DB.habits.find(h => h.id === 'water');
+    if (_wh && Number(_initSet.waterGoal) > 0) {
+      _wh.goal = Math.max(1, Number(_initSet.waterGoal));
+      if (Number(_initSet.waterStep) > 0) _wh.step = Math.max(1, Number(_initSet.waterStep));
+      if (_initSet.waterUnit) _wh.unit = _initSet.waterUnit;
+    }
+  }
+
   const P = Object.assign({
-    mode: 'focus', running: false, endAt: 0, startAt: 0, remMs: 25 * 60e3, cycles: 0, todoId: '', todoTitle: ''
+    mode: 'focus', running: false, endAt: 0, startAt: 0, remMs: 25 * 60e3, elapsedMs: 0, resumedAt: 0, cycles: 0, todoId: '', todoTitle: ''
   }, jget('fi_pomo', {}));
 
   const G = {
@@ -662,22 +673,64 @@
   }
 
   /* ---------- Pomodoro Helpers ---------- */
-  const pLeftMs = () => (P.running ? Math.max(0, P.endAt - Date.now()) : P.remMs);
+  const isCountup = () => P.mode === 'countup';
+  const pModeDurMs = mode => {
+    const s = jget('fi_set', {});
+    if (mode === 'short') return Math.max(1, Number(s.shortMin) || 5) * 60e3;
+    if (mode === 'long') return Math.max(1, Number(s.longMin) || 15) * 60e3;
+    return Math.max(1, Number(s.focusMin) || 25) * 60e3;
+  };
+  const pLeftMs = () => (isCountup() ? Infinity : (P.running ? Math.max(0, P.endAt - Date.now()) : P.remMs));
+  const pElapsedMs = () => {
+    if (isCountup()) {
+      return (P.elapsedMs || 0) + (P.running && P.resumedAt ? Math.max(0, Date.now() - P.resumedAt) : 0);
+    }
+    return Math.max(0, pModeDurMs(P.mode) - pLeftMs());
+  };
+  const pDisplayMs = () => (isCountup() ? pElapsedMs() : pLeftMs());
+  const fmtPomoClock = (ms, isUp = false) => {
+    const s = isUp ? Math.floor(Math.max(0, ms) / 1000) : Math.ceil(Math.max(0, ms) / 1000);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+  };
+  function stopPomoAlarmFromDash() {
+    jset('fi_pomo_alarm', null);
+  }
   function togglePomo(taskTitle = '', source = '') {
+    if (jget('fi_pomo_alarm', null)) stopPomoAlarmFromDash();
     if (taskTitle) {
       P.todoTitle = taskTitle;
       if (source) P.source = source;
-      P.mode = 'focus';
-      P.remMs = 25 * 60e3;
+      if (!isCountup()) {
+        P.mode = 'focus';
+        P.remMs = pModeDurMs('focus');
+        P.endAt = Date.now() + P.remMs;
+      } else {
+        P.elapsedMs = 0;
+        P.resumedAt = Date.now();
+        P.endAt = 0;
+      }
       P.running = true;
       P.startAt = Date.now();
-      P.endAt = Date.now() + P.remMs;
+    } else if (isCountup()) {
+      if (P.running) {
+        P.elapsedMs = pElapsedMs();
+        P.resumedAt = 0;
+        P.running = false;
+      } else {
+        const now = Date.now();
+        if (!P.startAt) P.startAt = now;
+        P.resumedAt = now;
+        P.running = true;
+      }
     } else if (P.running) {
       P.remMs = pLeftMs();
       P.running = false;
       P.endAt = 0;
     } else {
-      const ms = P.remMs > 1000 ? P.remMs : (P.mode === 'short' ? 5 : P.mode === 'long' ? 15 : 25) * 60e3;
+      const ms = P.remMs > 1000 ? P.remMs : pModeDurMs(P.mode);
       if (!P.startAt) P.startAt = Date.now();
       P.running = true;
       P.endAt = Date.now() + ms;
@@ -705,6 +758,6 @@
     getEventsForDate,
     habVal, habRate, habDoneCount, habTotalDays, habStreak,
     spentOn, safeToSpendInfo,
-    pLeftMs, togglePomo
+    isCountup, pModeDurMs, pLeftMs, pElapsedMs, pDisplayMs, fmtPomoClock, stopPomoAlarmFromDash, togglePomo
   });
 })();

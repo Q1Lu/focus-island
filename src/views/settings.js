@@ -194,6 +194,51 @@
                 </div>
               </div>
             </div>
+            <div class="set-row">
+              <div class="set-info">
+                <div class="set-title">開啟定時喝水提醒</div>
+                <div class="set-desc">未達每日目標時於動態島跳出喝水提醒（與「習慣 → 喝水達標」同步）</div>
+              </div>
+              <div class="set-ctrl">
+                <label class="set-sw"><input type="checkbox" data-ischk="waterRemOn" ${isSet.waterRemOn ? 'checked' : ''} aria-label="開啟定時喝水提醒"><i></i></label>
+              </div>
+            </div>
+            ${isSet.waterRemOn ? `
+              <div class="set-row">
+                <div class="set-info">
+                  <div class="set-title">喝水提醒間隔（分鐘）</div>
+                  <div class="set-desc">例如每 60 分鐘提醒一次</div>
+                </div>
+                <div class="set-ctrl">
+                  <div class="set-num-group">
+                    <input type="number" min="5" max="480" class="sheet-in num set-num-in" value="${isSet.waterRemEvery || 60}" data-isnum="waterRemEvery" aria-label="喝水提醒間隔">
+                    <span class="set-num-unit">分鐘</span>
+                  </div>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-info">
+                  <div class="set-title">喝水提醒時段</div>
+                  <div class="set-desc">只在指定時段內發送定時喝水提醒</div>
+                </div>
+                <div class="set-ctrl">
+                  <div class="set-num-group">
+                    <input type="time" class="sheet-in num" value="${esc(isSet.waterRemStart || '09:00')}" data-istime="waterRemStart" aria-label="喝水提醒開始時間">
+                    <span class="set-num-unit">至</span>
+                    <input type="time" class="sheet-in num" value="${esc(isSet.waterRemEnd || '22:00')}" data-istime="waterRemEnd" aria-label="喝水提醒結束時間">
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+            <div class="set-row">
+              <div class="set-info">
+                <div class="set-title">測試喝水提醒</div>
+                <div class="set-desc">立即於動態島頂部送出一則喝水提醒通知</div>
+              </div>
+              <div class="set-ctrl">
+                <button type="button" class="btn-sec" data-act="testWaterRem">測試喝水提醒</button>
+              </div>
+            </div>
           </div>
         </section>
       `;
@@ -250,16 +295,17 @@
       body = `
         <section class="card set-card">
           <div class="card-head set-card-head">
-            <h2>${ic('clock', 'ic-sm')}<span>番茄鐘與獨立提醒視窗</span></h2>
+            <h2>${ic('clock', 'ic-sm')}<span>番茄鐘與鬧鈴提醒</span></h2>
           </div>
           <div class="set-list">
             <div class="set-row">
               <div class="set-info">
-                <div class="set-title">獨立提醒視窗預覽</div>
-                <div class="set-desc">黑底白字＋目前主題色，附帶多時段稍後提醒選單</div>
+                <div class="set-title">番茄鐘持續鬧鈴預覽</div>
+                <div class="set-desc">時間到時持續播放鬧鈴聲並在動態島頂部顯示，直到手動按「停止鬧鈴」</div>
               </div>
               <div class="set-ctrl">
-                <button type="button" class="btn-pri" data-act="testNotify">測試提醒視窗</button>
+                <button type="button" class="btn-pri" data-act="testPomoAlarm">測試鬧鈴聲</button>
+                <button type="button" class="btn-sec" data-act="testNotify">測試一般提醒</button>
               </div>
             </div>
             <div class="set-row">
@@ -316,12 +362,12 @@
         <section class="card set-card">
           <div class="card-head set-card-head">
             <h2>${ic('settings', 'ic-sm')}<span>關於 Focus Island</span></h2>
-            <span class="set-ver-badge num">v0.6.3</span>
+            <span class="set-ver-badge num">v0.6.4</span>
           </div>
           <div class="set-list">
             <div class="set-row">
               <div class="set-info">
-                <div class="set-title">Focus Island v0.6.3</div>
+                <div class="set-title">Focus Island v0.6.4</div>
                 <div class="set-desc">自動從 GitHub Releases 檢查並安裝新版</div>
               </div>
               <div class="set-ctrl">
@@ -411,6 +457,35 @@
         render();
       },
       syncNow() { syncGoogle(true); },
+      testWaterRem() {
+        const s = jget('fi_set', {});
+        const goal = Math.max(1, Number(s.waterGoal) || 2000);
+        const unit = s.waterUnit || 'ml';
+        const d = FI.todayStr();
+        const cur = Number(jget('fi_water_logs', {})[d] ?? DB.habitLogs?.[d]?.water ?? 0);
+        invoke('show_notification', {
+          payload: {
+            id: uid(),
+            title: '喝水提醒',
+            body: `記得補充水分！目前進度 ${cur}/${goal} ${unit}`,
+            time_label: '',
+            kind: 'habit',
+            task_id: 'water',
+            list_id: null
+          }
+        }).catch(() => {});
+        showToast('已發送測試喝水提醒至動態島');
+      },
+      testPomoAlarm() {
+        jset('fi_pomo_alarm', {
+          id: uid(),
+          title: '番茄鐘鬧鈴測試',
+          body: '時間到時會持續響鈴，點擊動態島或番茄鐘頁的「停止鬧鈴」即可靜音',
+          test: true,
+          startedAt: Date.now()
+        });
+        showToast('已觸發番茄鐘鬧鈴，點擊動態島「停止鬧鈴」即可關閉');
+      },
       testNotify() {
         invoke('show_notification', {
           payload: {
@@ -442,9 +517,41 @@
       }
       if (e.target.dataset.ischk) {
         const s = jget('fi_set', {});
-        s[e.target.dataset.ischk] = e.target.checked;
+        const k = e.target.dataset.ischk;
+        s[k] = e.target.checked;
         jset('fi_set', s);
+        if (k === 'waterRemOn') {
+          const wh = DB.habits.find(h => h.id === 'water');
+          if (wh) {
+            if (s.waterRemOn) {
+              wh.remMode = 'interval';
+              wh.remEveryMin = Math.max(5, Number(s.waterRemEvery) || 60);
+              wh.remStart = s.waterRemStart || '09:00';
+              wh.remEnd = s.waterRemEnd || '22:00';
+            } else if (wh.remMode === 'interval') {
+              wh.remMode = 'none';
+            }
+            saveDB();
+          }
+          render();
+        }
         showToast('已儲存動態島設定');
+        return true;
+      }
+      if (e.target.dataset.istime) {
+        const s = jget('fi_set', {});
+        const k = e.target.dataset.istime;
+        if (e.target.value) {
+          s[k] = e.target.value;
+          jset('fi_set', s);
+          const wh = DB.habits.find(h => h.id === 'water');
+          if (wh && s.waterRemOn) {
+            wh.remStart = s.waterRemStart || '09:00';
+            wh.remEnd = s.waterRemEnd || '22:00';
+            saveDB();
+          }
+          showToast('已儲存喝水提醒時段');
+        }
         return true;
       }
       if (e.target.dataset.isnum) {
@@ -457,6 +564,15 @@
         e.target.value = val;
         s[k] = val;
         jset('fi_set', s);
+        if (k === 'waterGoal' || k === 'waterStep' || k === 'waterRemEvery') {
+          const wh = DB.habits.find(h => h.id === 'water');
+          if (wh) {
+            if (k === 'waterGoal') wh.goal = val;
+            if (k === 'waterStep') wh.step = val;
+            if (k === 'waterRemEvery' && s.waterRemOn) wh.remEveryMin = val;
+            saveDB();
+          }
+        }
         showToast('已儲存設定');
         return true;
       }

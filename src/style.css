@@ -830,3 +830,33 @@ button, input, select { font-family: inherit; }
   border-color: transparent;
   color: var(--accent-ink);
 }
+
+/* 番茄鐘持續鬧鈴視覺 */
+@keyframes alarmPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 55%, transparent); }
+  50% { transform: scale(1.06); box-shadow: 0 0 0 6px transparent; }
+}
+.nt-alarm-ic {
+  background: var(--bad);
+  color: var(--accent-ink);
+  animation: alarmPulse 1.1s ease-in-out infinite;
+}
+.nt-alarm-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--bad) 22%, transparent);
+  color: var(--bad);
+  border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent);
+  flex: none;
+}
+.nt-btn.alarm-stop {
+  background: var(--bad);
+  border-color: transparent;
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.nt-btn.alarm-stop:hover {
+  background: color-mix(in srgb, var(--bad) 85%, #ffffff);
+}

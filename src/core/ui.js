@@ -64,18 +64,25 @@
   }
 
   function renderSidebarPomo() {
-    const left = pLeftMs();
-    const total = (P.mode === 'short' ? 5 : P.mode === 'long' ? 15 : 25) * 60e3;
-    const pct = Math.round(Math.max(0, Math.min(1, 1 - left / total)) * 100);
+    const up = FI.isCountup?.();
+    const disp = FI.pDisplayMs ? FI.pDisplayMs() : pLeftMs();
+    const total = FI.pModeDurMs ? FI.pModeDurMs(P.mode) : (P.mode === 'short' ? 5 : P.mode === 'long' ? 15 : 25) * 60e3;
+    const pct = up
+      ? (P.running || disp >= 500 ? Math.max(8, Math.round(((disp % (60 * 60e3)) / (60 * 60e3)) * 100)) : 0)
+      : Math.round(Math.max(0, Math.min(1, 1 - disp / total)) * 100);
+    const label = up
+      ? (P.running ? '正向計時中' : '正向計時')
+      : (P.running ? (P.mode === 'focus' ? '專注進行中' : '休息中') : '番茄鐘');
+    const clockTxt = FI.fmtPomoClock ? FI.fmtPomoClock(disp, up) : fmtMMSS(disp);
     $('#sbPomo').innerHTML = `
       <div class="row">
-        <span class="xs dim">${P.running ? '專注進行中' : '番茄鐘'}</span>
+        <span class="xs dim">${label}</span>
         <span class="sp"></span>
         <button class="btn-sec xs" data-act="pomo">
           ${ic(P.running ? 'pause' : 'play', 'ic-sm')}<span>${P.running ? '暫停' : '開始'}</span>
         </button>
       </div>
-      <div class="sb-pomo-time num">${fmtMMSS(left)}</div>
+      <div class="sb-pomo-time num">${clockTxt}</div>
       <div class="xs dim ell">${esc(P.todoTitle || '點待辦旁的時鐘開始專注')}</div>
       <div class="sb-pomo-bar"><i style="width:${pct}%"></i></div>
     `;

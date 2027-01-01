@@ -73,6 +73,10 @@ const SET = Object.assign({
   waterGoal: 2000,
   waterStep: 250,
   waterUnit: 'ml',
+  waterRemOn: false,
+  waterRemEvery: 60,
+  waterRemStart: '09:00',
+  waterRemEnd: '22:00',
   winNotifPopup: true,
   calIds: null,          // null = 尚未自訂（首次自動全選非提醒日曆）
   taskListIds: null,     // null = 全部清單
@@ -323,17 +327,20 @@ function checkTaskReminders() {
 }
 
 /* ---------- 番茄鐘 ---------- */
-const PLABEL = { focus: '專注', short: '短休息', long: '長休息' };
+const PLABEL = { focus: '專注', countup: '正向', short: '短休息', long: '長休息' };
 const P = Object.assign({
   mode: 'focus',
   running: false,
   endAt: 0,
   startAt: 0,
   remMs: 25 * 60e3,
+  elapsedMs: 0,
+  resumedAt: 0,
   cycles: 0,
   todoId: '',
   todoTitle: ''
 }, jget('fi_pomo', {}));
+if (!PLABEL[P.mode]) P.mode = 'focus';
 let pomoLogs = jget('fi_pomo_logs', []);
 const savePomo = () => jset('fi_pomo', P);
 const savePomoLogs = () => {
@@ -353,9 +360,11 @@ invoke('load_pomo_logs').then(raw => {
 }).catch(() => {});
 
 let pomoEditing = false;
-const pDur = m => (m === 'focus' ? SET.focusMin : m === 'short' ? SET.shortMin : SET.longMin) * 60e3;
+const isCountup = () => P.mode === 'countup';
+const pDur = m => (m === 'focus' ? SET.focusMin : m === 'short' ? SET.shortMin : m === 'long' ? SET.longMin : SET.focusMin) * 60e3;
 const curModeMin = () => (P.mode === 'focus' ? SET.focusMin : P.mode === 'short' ? SET.shortMin : SET.longMin);
 function setModeMinutes(mins) {
+  if (isCountup()) return;
   const v = Math.max(1, Math.min(180, Math.round(mins)));
   if (P.mode === 'focus') SET.focusMin = v;
   else if (P.mode === 'short') SET.shortMin = v;
@@ -368,11 +377,23 @@ function setModeMinutes(mins) {
   }
   render();
 }
-const pLeft = () => P.running ? Math.max(0, P.endAt - Date.now()) : P.remMs;
-const pStarted = () => P.running || P.remMs < pDur(P.mode) - 500;
-const fmtClock = ms => {
-  const s = Math.ceil(Math.max(0, ms) / 1000);
-  return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+const pLeft = () => isCountup() ? Infinity : (P.running ? Math.max(0, P.endAt - Date.now()) : P.remMs);
+const pElapsed = () => {
+  if (isCountup()) {
+    return (P.elapsedMs || 0) + (P.running && P.resumedAt ? Math.max(0, Date.now() - P.resumedAt) : 0);
+  }
+  return Math.max(0, pDur(P.mode) - pLeft());
+};
+const pDisplayMs = () => (isCountup() ? pElapsed() : pLeft());
+const pStarted = () => isCountup()
+  ? (P.running || (P.elapsedMs || 0) >= 500)
+  : (P.running || P.remMs < pDur(P.mode) - 500);
+const fmtClock = (ms, isUp = false) => {
+  const s = isUp ? Math.floor(Math.max(0, ms) / 1000) : Math.ceil(Math.max(0, ms) / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
 };
 const taskTitle = id => activeTasks().find(x => x.id === id)?.text || P.todoTitle || '';
 
@@ -391,6 +412,88 @@ function beep() {
       o.stop(ctx.currentTime + i * 0.16 + 0.36);
     });
   } catch {}
+}
+
+/* ---------- 番茄鐘持續鬧鈴（響到手動按掉為止） ---------- */
+let pomoAlarmTimer = 0;
+let pomoAlarmStopTimer = 0;
+let pomoAlarmCtx = null;
+const isPomoAlarmRinging = () => !!pomoAlarmTimer;
+
+function playAlarmChime() {
+  if (!SET.sound) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!pomoAlarmCtx || pomoAlarmCtx.state === 'closed') pomoAlarmCtx = new AC();
+    if (pomoAlarmCtx.state === 'suspended') pomoAlarmCtx.resume().catch(() => {});
+    const t0 = pomoAlarmCtx.currentTime + 0.02;
+    const notes = [
+      { f: 880, at: 0.00, d: 0.18 },
+      { f: 1174.66, at: 0.19, d: 0.18 },
+      { f: 1318.51, at: 0.38, d: 0.28 },
+      { f: 880, at: 0.78, d: 0.18 },
+      { f: 1174.66, at: 0.97, d: 0.18 },
+      { f: 1318.51, at: 1.16, d: 0.32 }
+    ];
+    for (const n of notes) {
+      const o = pomoAlarmCtx.createOscillator();
+      const g = pomoAlarmCtx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(n.f, t0 + n.at);
+      g.gain.setValueAtTime(0.001, t0 + n.at);
+      g.gain.exponentialRampToValueAtTime(0.24, t0 + n.at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + n.at + n.d);
+      o.connect(g);
+      g.connect(pomoAlarmCtx.destination);
+      o.start(t0 + n.at);
+      o.stop(t0 + n.at + n.d + 0.02);
+    }
+  } catch {}
+}
+
+function startPomoAlarmSound() {
+  stopPomoAlarmSound();
+  playAlarmChime();
+  pomoAlarmTimer = setInterval(playAlarmChime, 2200);
+  // 安全上限 5 分鐘自動停，避免人離開電腦無限響鈴
+  pomoAlarmStopTimer = setTimeout(() => stopPomoAlarm(), 5 * 60e3);
+}
+
+function stopPomoAlarmSound() {
+  if (pomoAlarmTimer) { clearInterval(pomoAlarmTimer); pomoAlarmTimer = 0; }
+  if (pomoAlarmStopTimer) { clearTimeout(pomoAlarmStopTimer); pomoAlarmStopTimer = 0; }
+  if (pomoAlarmCtx) {
+    try { pomoAlarmCtx.close(); } catch {}
+    pomoAlarmCtx = null;
+  }
+}
+
+function triggerPomoAlarm(title, body) {
+  const id = uid();
+  const payload = {
+    id,
+    title,
+    body,
+    time_label: formatNotifyTime(),
+    kind: 'pomo_alarm',
+    task_id: null,
+    list_id: null
+  };
+  jset('fi_pomo_alarm', { id, title, body, startedAt: Date.now() });
+  startPomoAlarmSound();
+  invoke('show_notification', { payload }).catch(() => pushIslandNotif(payload));
+  if (isSetting && setSec === 'pomo') renderSettings();
+}
+
+function stopPomoAlarm() {
+  stopPomoAlarmSound();
+  jset('fi_pomo_alarm', null);
+  islandNotifs = islandNotifs.filter(x => x.kind !== 'pomo_alarm');
+  islandSnzOpenId = '';
+  if (isSetting && setSec === 'pomo') renderSettings();
+  render();
+  fitBounds(true);
 }
 
 function formatNotifyTime() {
@@ -420,16 +523,32 @@ async function sysNotify(title, body, opts = {}) {
 }
 
 function pSetMode(m) {
-  P.mode = m;
+  P.mode = PLABEL[m] ? m : 'focus';
   P.running = false;
-  P.remMs = pDur(m);
+  P.remMs = P.mode === 'countup' ? 0 : pDur(P.mode);
+  P.elapsedMs = 0;
+  P.resumedAt = 0;
   P.endAt = 0;
   P.startAt = 0;
   savePomo();
 }
 
 function pStartPause() {
-  if (P.running) {
+  if (isPomoAlarmRinging()) stopPomoAlarm();
+  if (isCountup()) {
+    if (P.running) {
+      P.elapsedMs = pElapsed();
+      P.resumedAt = 0;
+      P.running = false;
+      flash('正向計時已暫停');
+    } else {
+      const now = Date.now();
+      if (!P.startAt) P.startAt = now;
+      P.resumedAt = now;
+      P.running = true;
+      flash('開始正向計時');
+    }
+  } else if (P.running) {
     P.remMs = pLeft();
     P.running = false;
     P.endAt = 0;
@@ -446,6 +565,25 @@ function pStartPause() {
 }
 
 function pFinish(auto = false) {
+  if (isCountup()) {
+    const spentMs = pElapsed();
+    if (spentMs < 5000) {
+      pSetMode('countup');
+      flash('計時未滿 5 秒，已重設');
+      render();
+      return;
+    }
+    const min = Math.max(1, Math.round(spentMs / 60e3));
+    const endMs = Date.now();
+    const startMs = P.startAt || (endMs - spentMs);
+    const title = taskTitle(P.todoId);
+    pomoLogs.push({ id: uid(), date: todayStr(), min, mode: 'countup', todoId: P.todoId, source: P.source || (P.todoId ? 'task' : 'free'), title, startAt: startMs, at: endMs });
+    savePomoLogs();
+    pSetMode('countup');
+    flash(`已記錄 ${min} 分鐘正向專注`);
+    render();
+    return;
+  }
   if (P.mode === 'focus') {
     const spentMs = pDur('focus') - pLeft();
     const min = Math.max(1, Math.round(spentMs / 60e3));
@@ -453,17 +591,17 @@ function pFinish(auto = false) {
     const startMs = P.startAt || (endMs - min * 60e3);
     const title = taskTitle(P.todoId);
     if (spentMs >= 60e3 || auto) {
-      pomoLogs.push({ id: uid(), date: todayStr(), min, todoId: P.todoId, source: P.source || (P.todoId ? 'task' : 'free'), title, startAt: startMs, at: endMs });
+      pomoLogs.push({ id: uid(), date: todayStr(), min, mode: 'focus', todoId: P.todoId, source: P.source || (P.todoId ? 'task' : 'free'), title, startAt: startMs, at: endMs });
       savePomoLogs();
     }
     P.cycles += 1;
     const next = P.cycles % SET.every === 0 ? 'long' : 'short';
     pSetMode(next);
-    if (auto) sysNotify('專注時間到', `已完成 ${min} 分鐘，起來休息一下吧`, { kind: 'pomo' });
+    if (auto) triggerPomoAlarm(title ? `專注時間到：${title}` : '專注時間到！', `已完成 ${min} 分鐘，起來休息一下吧`);
     else flash(`已記錄 ${min} 分鐘專注`);
   } else {
     pSetMode('focus');
-    if (auto) sysNotify('休息結束', '準備好進入下一輪專注了嗎？', { kind: 'pomo' });
+    if (auto) triggerPomoAlarm('休息結束！', '準備好進入下一輪專注了嗎？');
   }
   render();
 }
@@ -496,7 +634,7 @@ function getTodayWater() {
   const db = jget('fi_dash_v2', null);
   return Number(db?.habitLogs?.[d]?.water || 0);
 }
-function syncWaterGoalToDash() {
+function syncWaterGoalToDash(syncRem = false) {
   const db = jget('fi_dash_v2', null);
   if (!db || !Array.isArray(db.habits)) return;
   const wh = db.habits.find(h => h.id === 'water');
@@ -504,6 +642,16 @@ function syncWaterGoalToDash() {
     wh.goal = Math.max(1, Number(SET.waterGoal) || 2000);
     wh.step = Math.max(1, Number(SET.waterStep) || 250);
     wh.unit = SET.waterUnit || 'ml';
+    if (syncRem) {
+      if (SET.waterRemOn) {
+        wh.remMode = 'interval';
+        wh.remEveryMin = Math.max(5, Number(SET.waterRemEvery) || 60);
+        wh.remStart = SET.waterRemStart || '09:00';
+        wh.remEnd = SET.waterRemEnd || '22:00';
+      } else if (wh.remMode === 'interval') {
+        wh.remMode = 'none';
+      }
+    }
     jset('fi_dash_v2', db);
   }
 }
@@ -566,8 +714,10 @@ function renderMiniBar() {
   const prog = $('isMiniProg');
   if (!prog) return;
   if (P.running) {
-    const frac = 1 - pLeft() / pDur(P.mode);
-    prog.style.width = `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`;
+    const frac = isCountup()
+      ? ((pElapsed() % (60 * 60e3)) / (60 * 60e3))
+      : (1 - pLeft() / pDur(P.mode));
+    prog.style.width = `${Math.round(Math.max(0.06, Math.min(1, frac)) * 100)}%`;
   } else {
     prog.style.width = '0';
   }
@@ -619,9 +769,12 @@ function renderPill() {
   } else if (msgTxt && Date.now() < msgUntil) {
     mid = `<span class="is-txt">${esc(msgTxt)}</span>`;
   } else if (pStarted()) {
-    const col = P.mode === 'focus' ? '#f5f5f7' : '#a1a1aa';
-    const label = P.mode === 'focus' ? (taskTitle(P.todoId) || '專注中') : PLABEL[P.mode];
-    mid = `<span class="is-dot" style="background:${col}"></span><b class="is-num">${fmtClock(pLeft())}</b>${P.running ? '' : '<span class="is-dim">暫停</span>'}<span class="is-txt is-dim">${esc(label)}</span>`;
+    const up = isCountup();
+    const col = up ? '#34d399' : (P.mode === 'focus' ? '#f5f5f7' : '#a1a1aa');
+    const label = (P.mode === 'focus' || up)
+      ? (taskTitle(P.todoId) || (up ? '正向計時' : '專注中'))
+      : PLABEL[P.mode];
+    mid = `<span class="is-dot" style="background:${col}"></span><b class="is-num">${fmtClock(pDisplayMs(), up)}</b>${P.running ? '' : '<span class="is-dim">暫停</span>'}<span class="is-txt is-dim">${esc(label)}</span>`;
   } else if (ne && ne.start_ms - Date.now() <= 60 * 60e3) {
     mid = `${ic('cal', 'ic-sm')}<b class="is-num">${esc(ne.start)}</b><span class="is-txt">${esc(ne.title)}</span>`;
   } else {
@@ -765,20 +918,28 @@ function pgTasks() {
 }
 
 function pgFocus() {
-  const st = pStarted(), focus = P.mode === 'focus';
+  const st = pStarted(), up = isCountup(), focus = P.mode === 'focus';
   const round = (P.cycles % SET.every) + (focus ? 1 : 0) || SET.every;
-  const frac = 1 - pLeft() / pDur(P.mode);
-  const canAdjust = !P.running;
+  const frac = up
+    ? (st ? Math.max(0.08, (pElapsed() % (60 * 60e3)) / (60 * 60e3)) : 0)
+    : (1 - pLeft() / pDur(P.mode));
+  const canAdjust = !P.running && !up;
   const clockHtml = pomoEditing && canAdjust
     ? `<input id="pomoEditIn" class="pomo-edit" type="number" min="1" max="180" value="${curModeMin()}" />`
-    : `<div id="pomoClock" class="is-big${canAdjust ? ' pickable' : ''}"${canAdjust ? ' data-is="pedit" title="點一下輸入分鐘數，或滾動滑鼠滾輪調整（Shift ±1 分）"' : ''}>${fmtClock(pLeft())}</div>`;
+    : `<div id="pomoClock" class="is-big${canAdjust ? ' pickable' : ''}"${canAdjust ? ' data-is="pedit" title="點一下輸入分鐘數，或滾動滑鼠滾輪調整（Shift ±1 分）"' : ''}>${fmtClock(pDisplayMs(), up)}</div>`;
   const presetsHtml = canAdjust && focus
     ? `<div class="pomo-presets">${[15, 25, 45, 60].map(m => `<button data-is="ppreset" data-min="${m}" class="${SET.focusMin === m ? 'on' : ''}">${m}分</button>`).join('')}</div>`
     : '';
+  const subLabel = up
+    ? '正向計時・不限時長'
+    : `${PLABEL[P.mode]}・第 ${Math.min(round, SET.every)}/${SET.every} 輪`;
+  const stateLabel = up
+    ? (P.running ? '持續計時中（手動結束）' : st ? '已暫停' : '按開始即可一直計時')
+    : (P.running ? '進行中' : st ? '已暫停' : '滾輪或點擊調時間');
   isH('isFcL', `
-    <div class="is-dim is-s">${PLABEL[P.mode]}・第 ${Math.min(round, SET.every)}/${SET.every} 輪</div>
+    <div class="is-dim is-s">${subLabel}</div>
     ${clockHtml}
-    <div class="is-s is-dim">${P.running ? '進行中' : st ? '已暫停' : '滾輪或點擊調時間'}</div>
+    <div class="is-s is-dim">${stateLabel}</div>
     <div class="is-bar"><i style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%"></i></div>
     ${presetsHtml}
   `);
@@ -798,14 +959,14 @@ function pgFocus() {
     ${targetSelHtml}
     <div class="is-btns">
       <button data-is="go" class="is-btn is-pri" title="${P.running ? '暫停' : '開始'}">${ic(P.running ? 'pause' : 'play')}</button>
-      ${focus && st ? `<button data-is="fin" class="is-btn" title="提早結束並記錄">${ic('stop')}</button>` : ''}
+      ${(focus || up) && st ? `<button data-is="fin" class="is-btn" title="${up ? '結束並記錄時長' : '提早結束並記錄'}">${ic('stop')}</button>` : ''}
       <button data-is="preset" class="is-btn" title="重設">${ic('reset')}</button>
     </div>
     <div class="is-seg">
       ${Object.keys(PLABEL).map(m => `<button data-is="pmode" data-id="${m}" class="${P.mode === m ? 'on' : ''}">${PLABEL[m].replace('休息', '休')}</button>`).join('')}
     </div>
     <div class="is-dots">${Array.from({ length: SET.every }, (_, i) => `<i class="${i < P.cycles % SET.every ? 'on' : ''}"></i>`).join('')}</div>
-    <div class="is-dim is-s is-ell">今天專注 ${mins} 分・${logs.length} 段${focus && taskTitle(P.todoId) ? `・${esc(taskTitle(P.todoId))}` : ''}</div>
+    <div class="is-dim is-s is-ell">今天專注 ${mins} 分・${logs.length} 段${(focus || up) && taskTitle(P.todoId) ? `・${esc(taskTitle(P.todoId))}` : ''}</div>
   `);
 }
 
@@ -816,12 +977,17 @@ function pgWater() {
   const unit = SET.waterUnit || 'ml';
   const pct = Math.min(100, Math.round((cur / goal) * 100));
   const rem = Math.max(0, goal - cur);
+  const db = jget('fi_dash_v2', null);
+  const wh = db?.habits?.find(h => h.id === 'water');
+  const remBadge = wh && wh.remMode && wh.remMode !== 'none'
+    ? (wh.remMode === 'interval' ? `每 ${wh.remEveryMin || 60} 分鐘提醒` : `定點提醒已開`)
+    : (SET.waterRemOn ? `每 ${SET.waterRemEvery || 60} 分鐘提醒` : '未開啟定時提醒');
 
   isH('isWtL', `
     <div class="wt-wrap">
       <div class="wt-cup"><i style="height:${pct}%"></i></div>
       <div class="grow">
-        <div class="is-dim is-s">今日喝水進度</div>
+        <div class="is-dim is-s">今日喝水進度・${esc(remBadge)}</div>
         <div class="wt-big">${cur}<span class="wt-unit">/${goal} ${esc(unit)}</span></div>
         <div class="is-s is-dim" style="margin-top:4px">${rem > 0 ? `還差 ${rem} ${esc(unit)}（${pct}%）` : '今日喝水目標已達成！'}</div>
         <div class="is-bar" style="margin-top:6px"><i style="width:${pct}%;background:#60a5fa"></i></div>
@@ -839,7 +1005,7 @@ function pgWater() {
         <button class="wt-sm-btn" data-is="waterAdd" data-delta="${quickA}">+${quickA}</button>
         <button class="wt-sm-btn" data-is="waterAdd" data-delta="${quickB}">+${quickB}</button>
       </div>
-      <button class="wt-cfg-btn" data-is="set" data-sec="water">${ic('settings', 'ic-sm')}<span>設定目標與每次水量</span></button>
+      <button class="wt-cfg-btn" data-is="set" data-sec="water">${ic('settings', 'ic-sm')}<span>設定目標與喝水提醒</span></button>
     </div>
   `);
 }
@@ -862,6 +1028,25 @@ function toastAppColor(name) {
 function renderToast() {
   const n = islandNotifs[0];
   if (n) {
+    if (n.kind === 'pomo_alarm') {
+      isH('isToast', `
+        <div class="nt-nusa-row is-alarm" data-is="ntStopAlarm">
+          <div class="nt-nusa-ic nt-alarm-ic">${ic('bell', 'ic-sm')}</div>
+          <div class="nt-nusa-mid">
+            <div class="nt-nusa-title">${esc(n.title)}</div>
+            <div class="nt-nusa-body">${esc(n.body || '番茄鐘鬧鈴響鈴中，點擊停止')}</div>
+          </div>
+          <div class="nt-alarm-badge">響鈴中</div>
+        </div>
+        <div class="nt-acts">
+          <button class="nt-btn alarm-stop" data-is="ntStopAlarm">停止鬧鈴</button>
+          <button class="nt-btn" data-is="ntAlarmNext">停止並開始下一段</button>
+          <span class="grow"></span>
+        </div>
+      `);
+      return;
+    }
+
     const kindIcon = { cal: 'cal', task: 'tasks', habit: 'habit', pomo: 'focus' }[n.kind] || 'bell';
     const kindLabel = { cal: '行程提醒', task: '待辦提醒', habit: '習慣提醒', pomo: '番茄鐘' }[n.kind] || '提醒';
     const showDone = !!(n.task_id || n.kind === 'task' || n.kind === 'habit');
@@ -880,7 +1065,7 @@ function renderToast() {
       </div>
       <div class="nt-acts">
         ${showDone
-          ? `<button class="nt-btn pri" data-is="ntDone" data-id="${esc(n.id)}">${n.kind === 'habit' ? '完成打卡' : '標記完成'}</button>`
+          ? `<button class="nt-btn pri" data-is="ntDone" data-id="${esc(n.id)}">${n.task_id === 'water' ? '＋喝水打卡' : n.kind === 'habit' ? '完成打卡' : '標記完成'}</button>`
           : `<button class="nt-btn pri" data-is="ntDismiss" data-id="${esc(n.id)}">知道了</button>`}
         <button class="nt-btn" data-is="ntSnzToggle" data-id="${esc(n.id)}">稍後提醒 ${snzOpen ? '▴' : '▾'}</button>
         <span class="grow"></span>
@@ -1127,6 +1312,15 @@ function renderSettings() {
         </div></div>
         <div class="st-row"><div class="grow">每日目標（${esc(SET.waterUnit || 'ml')}）<div class="st-sub">例如 2000 ml 或 3000 ml（或 8 杯）</div></div><span class="st-num"><input type="number" min="1" max="20000" data-num="waterGoal" value="${SET.waterGoal || 2000}"></span></div>
         <div class="st-row"><div class="grow">每次按「＋喝水」增加量（${esc(SET.waterUnit || 'ml')}）<div class="st-sub">例如每次 250 ml 或 300 ml（或 1 杯）</div></div><span class="st-num"><input type="number" min="1" max="5000" data-num="waterStep" value="${SET.waterStep || 250}"></span></div>
+      </div>
+      <div class="st-h">定時喝水提醒（未達目標時跳出動態島提醒）</div>
+      <div class="st-grp">
+        <div class="st-row"><div class="grow">開啟定時喝水提醒<div class="st-sub">與「習慣 → 喝水達標」同步，不重複提醒</div></div><label class="st-sw"><input type="checkbox" data-chk="waterRemOn" ${SET.waterRemOn ? 'checked' : ''}><i></i></label></div>
+        ${SET.waterRemOn ? `
+          <div class="st-row"><div class="grow">每隔幾分鐘提醒一次</div><span class="st-num"><input type="number" min="5" max="480" data-num="waterRemEvery" value="${SET.waterRemEvery || 60}"></span></div>
+          <div class="st-row"><div class="grow">提醒時段</div><div style="display:flex;align-items:center;gap:6px"><input type="time" class="st-in" data-time="waterRemStart" value="${esc(SET.waterRemStart || '09:00')}"><span class="st-sub">至</span><input type="time" class="st-in" data-time="waterRemEnd" value="${esc(SET.waterRemEnd || '22:00')}"></div></div>
+        ` : ''}
+        <div class="st-row"><div class="grow">測試喝水提醒通知</div><button type="button" class="st-btn" id="testWaterRemBtn">立即測試</button></div>
       </div>`;
   } else if (setSec === 'pomo') {
     html += `<h2>番茄鐘</h2>
@@ -1135,7 +1329,8 @@ function renderSettings() {
         <div class="st-row"><div class="grow">短休息（分鐘）</div><span class="st-num"><input type="number" min="1" max="60" data-num="shortMin" value="${SET.shortMin}"></span></div>
         <div class="st-row"><div class="grow">長休息（分鐘）</div><span class="st-num"><input type="number" min="1" max="60" data-num="longMin" value="${SET.longMin}"></span></div>
         <div class="st-row"><div class="grow">每幾輪一次長休息</div><span class="st-num"><input type="number" min="2" max="10" data-num="every" value="${SET.every}"></span></div>
-        <div class="st-row"><div class="grow">時間到播放提示音</div><label class="st-sw"><input type="checkbox" data-chk="sound" ${SET.sound ? 'checked' : ''}><i></i></label></div>
+        <div class="st-row"><div class="grow">時間到播放持續鬧鈴聲<div class="st-sub">倒數結束時持續響鈴並在動態島頂部顯示，直到手動按掉</div></div><label class="st-sw"><input type="checkbox" data-chk="sound" ${SET.sound ? 'checked' : ''}><i></i></label></div>
+        <div class="st-row"><div class="grow">試聽鬧鈴聲</div><button type="button" class="st-btn" id="testAlarmBtn">${isPomoAlarmRinging() ? '停止鬧鈴' : '測試鬧鈴'}</button></div>
       </div>`;
   } else if (setSec === 'gcal') {
     const calRows = G.connected ? (G.calendars.length ? G.calendars.map(c => {
@@ -1182,7 +1377,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.6.3</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.6.4</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -1525,10 +1720,19 @@ $('island').addEventListener('click', async e => {
       }
       break;
     }
+    case 'ntStopAlarm':
+      stopPomoAlarm();
+      return;
+    case 'ntAlarmNext':
+      stopPomoAlarm();
+      pStartPause();
+      return;
     case 'ntDone': {
       const cur = islandNotifs.find(x => x.id === id);
       if (cur) {
-        if (cur.kind === 'habit' && cur.task_id) {
+        if (cur.kind === 'habit' && cur.task_id === 'water') {
+          addWater(Math.max(1, Number(SET.waterStep) || 250));
+        } else if (cur.kind === 'habit' && cur.task_id) {
           const db = jget('fi_dash_v2', null);
           if (db && Array.isArray(db.habits)) {
             const h = db.habits.find(x => x.id === cur.task_id);
@@ -1559,6 +1763,10 @@ $('island').addEventListener('click', async e => {
       break;
     }
     case 'ntDismiss':
+      if (islandNotifs.some(x => x.id === id && x.kind === 'pomo_alarm')) {
+        stopPomoAlarm();
+        return;
+      }
       islandNotifs = islandNotifs.filter(x => x.id !== id);
       if (islandSnzOpenId === id) islandSnzOpenId = '';
       break;
@@ -1567,7 +1775,7 @@ $('island').addEventListener('click', async e => {
 });
 
 $('isFcL').addEventListener('wheel', e => {
-  if (P.running || pomoEditing || curTab !== 'focus') return;
+  if (P.running || pomoEditing || curTab !== 'focus' || isCountup()) return;
   e.preventDefault();
   const step = e.shiftKey ? 1 : 5;
   const delta = e.deltaY < 0 ? step : -step;
@@ -1705,6 +1913,23 @@ $('isSet').addEventListener('click', async e => {
     sysNotify('測試動態島通知', '所有提醒與 Windows 通知皆會以精簡膠囊橫幅於頂部彈出！', { kind: 'task' });
     return;
   }
+  if (e.target.id === 'testWaterRemBtn') {
+    await closeSettings();
+    const cur = getTodayWater();
+    const goal = Math.max(1, Number(SET.waterGoal) || 2000);
+    const unit = SET.waterUnit || 'ml';
+    sysNotify('喝水提醒', `記得補充水分！目前進度 ${cur}/${goal} ${unit}`, { kind: 'habit', taskId: 'water' });
+    return;
+  }
+  if (e.target.id === 'testAlarmBtn') {
+    if (isPomoAlarmRinging()) {
+      stopPomoAlarm();
+    } else {
+      await closeSettings();
+      triggerPomoAlarm('番茄鐘鬧鈴測試', '倒數結束時會持續響鈴，點「停止鬧鈴」才會靜音');
+    }
+    return;
+  }
   if (e.target.id === 'updCheckBtn') { checkUpdate(true); return; }
   if (e.target.id === 'updInstallBtn') { doInstallUpdate(); return; }
 });
@@ -1776,17 +2001,32 @@ $('isSet').addEventListener('change', async e => {
       lastActiveAt = Date.now();
       renderSettings();
     }
+    if (chk === 'waterRemOn') {
+      syncWaterGoalToDash(true);
+      lastHabitRemCheck = 0;
+      renderSettings();
+    }
   }
   const num = e.target.dataset.num;
   if (num) {
-    const minVal = num === 'minimizeSec' ? 3 : 1;
-    const maxVal = num === 'waterGoal' ? 20000 : num === 'waterStep' ? 5000 : num === 'minimizeSec' ? 300 : 120;
+    const minVal = num === 'minimizeSec' ? 3 : num === 'waterRemEvery' ? 5 : 1;
+    const maxVal = num === 'waterGoal' ? 20000 : num === 'waterStep' ? 5000 : num === 'waterRemEvery' ? 480 : num === 'minimizeSec' ? 300 : 120;
     SET[num] = Math.max(minVal, Math.min(maxVal, +e.target.value || SET[num]));
     saveSet();
-    if (num === 'waterGoal' || num === 'waterStep') {
-      syncWaterGoalToDash();
-    } else if (num !== 'minimizeSec' && !P.running) {
+    if (num === 'waterGoal' || num === 'waterStep' || num === 'waterRemEvery') {
+      syncWaterGoalToDash(num === 'waterRemEvery');
+      lastHabitRemCheck = 0;
+    } else if (num !== 'minimizeSec' && !P.running && !isCountup()) {
       P.remMs = pDur(P.mode); savePomo();
+    }
+  }
+  const tmKey = e.target.dataset.time;
+  if (tmKey && e.target.value) {
+    SET[tmKey] = e.target.value;
+    saveSet();
+    if (tmKey === 'waterRemStart' || tmKey === 'waterRemEnd') {
+      syncWaterGoalToDash(true);
+      lastHabitRemCheck = 0;
     }
   }
 });
@@ -1794,6 +2034,7 @@ $('isSet').addEventListener('change', async e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (pomoEditing) commitPomoEdit(false);
+    else if (isPomoAlarmRinging()) stopPomoAlarm();
     else if (isSetting) closeSettings();
     else if (islandSnzOpenId) { islandSnzOpenId = ''; render(); }
     else if (winToast) dismissWinToast();
@@ -1801,56 +2042,111 @@ document.addEventListener('keydown', e => {
   }
 });
 
-/* ---------- 習慣提醒排程 ---------- */
+/* ---------- 習慣與喝水提醒排程 ---------- */
 let lastHabitRemCheck = 0;
+function parseHmMin(s, fallbackMin = 540) {
+  const parts = String(s || '').split(':').map(Number);
+  if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+    return parts[0] * 60 + parts[1];
+  }
+  return fallbackMin;
+}
+function checkIntervalWindow(curMin, stM, enM, every) {
+  if (enM >= stM) {
+    if (curMin < stM || curMin > enM) return -1;
+    return Math.floor((curMin - stM) / every);
+  }
+  // 跨午夜時段（例如 22:00 ~ 02:00）
+  if (curMin >= stM) return Math.floor((curMin - stM) / every);
+  if (curMin <= enM) return Math.floor((curMin + 1440 - stM) / every);
+  return -1;
+}
+
 function checkHabitReminders() {
   const nowMs = Date.now();
   if (nowMs - lastHabitRemCheck < 15000) return;
   lastHabitRemCheck = nowMs;
   const db = jget('fi_dash_v2', null);
-  if (!db || !Array.isArray(db.habits)) return;
   const d = todayStr();
   const now = new Date();
   const curMin = now.getHours() * 60 + now.getMinutes();
   const hhmm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
   const sent = jget('fi_hab_rem_sent', {});
   let dirty = false;
+  let waterHandledByHabit = false;
 
-  for (const h of db.habits) {
-    if (h.archived || !h.remMode || h.remMode === 'none') continue;
-    const curVal = (db.habitLogs?.[d]?.[h.id]) || 0;
-    if (curVal >= (h.goal || 1)) continue;
+  if (db && Array.isArray(db.habits)) {
+    for (const h of db.habits) {
+      if (h.archived || !h.remMode || h.remMode === 'none') continue;
+      const isWater = h.id === 'water';
+      if (isWater) waterHandledByHabit = true;
+      const goalVal = isWater ? Math.max(1, Number(SET.waterGoal) || Number(h.goal) || 2000) : Math.max(1, Number(h.goal) || 1);
+      const unitStr = isWater ? (SET.waterUnit || h.unit || 'ml') : (h.unit || '');
+      const curVal = isWater ? getTodayWater() : (Number(db.habitLogs?.[d]?.[h.id]) || 0);
+      if (curVal >= goalVal) continue;
 
-    if (h.remMode === 'fixed' && Array.isArray(h.remTimes)) {
-      for (const tm of h.remTimes) {
-        if (tm === hhmm) {
-          const key = `${d}|${h.id}|fix|${tm}`;
+      if (h.remMode === 'fixed' && Array.isArray(h.remTimes)) {
+        for (const tm of h.remTimes) {
+          const targetMin = parseHmMin(tm, -999);
+          if (targetMin >= 0 && curMin >= targetMin && curMin <= targetMin + 1) {
+            const key = `${d}|${h.id}|fix|${tm}`;
+            if (!sent[key]) {
+              sent[key] = nowMs;
+              dirty = true;
+              sysNotify(
+                isWater ? '喝水提醒' : `習慣提醒：${h.name}`,
+                `目前進度 ${curVal}/${goalVal}${unitStr ? ' ' + unitStr : ''}`,
+                { kind: 'habit', taskId: h.id, timeLabel: tm }
+              );
+            }
+          }
+        }
+      } else if (h.remMode === 'interval') {
+        const every = Math.max(5, parseInt(h.remEveryMin, 10) || 30);
+        const stM = parseHmMin(h.remStart || '09:00', 540);
+        const enM = parseHmMin(h.remEnd || '22:00', 1320);
+        const slot = checkIntervalWindow(curMin, stM, enM, every);
+        if (slot >= 0) {
+          const key = `${d}|${h.id}|int|${every}|${stM}|${slot}`;
           if (!sent[key]) {
             sent[key] = nowMs;
             dirty = true;
-            sysNotify(`習慣提醒：${h.name}`, `目前進度 ${curVal}/${h.goal || 1}${h.unit || ''}`, { kind: 'habit', taskId: h.id, timeLabel: tm });
+            sysNotify(
+              isWater ? '喝水定時提醒' : `習慣定時提醒：${h.name}`,
+              `每 ${every} 分鐘提醒・目前 ${curVal}/${goalVal}${unitStr ? ' ' + unitStr : ''}`,
+              { kind: 'habit', taskId: h.id, timeLabel: hhmm }
+            );
           }
-        }
-      }
-    } else if (h.remMode === 'interval') {
-      const every = Math.max(5, parseInt(h.remEveryMin, 10) || 30);
-      const parseHm = s => {
-        const [H, M] = String(s || '09:00').split(':').map(Number);
-        return (Number.isFinite(H) ? H : 9) * 60 + (Number.isFinite(M) ? M : 0);
-      };
-      const stM = parseHm(h.remStart || '09:00');
-      const enM = parseHm(h.remEnd || '22:00');
-      if (curMin >= stM && curMin <= enM) {
-        const slot = Math.floor((curMin - stM) / every);
-        const key = `${d}|${h.id}|int|${slot}`;
-        if (!sent[key]) {
-          sent[key] = nowMs;
-          dirty = true;
-          sysNotify(`習慣定時提醒：${h.name}`, `每 ${every} 分鐘提醒・目前 ${curVal}/${h.goal || 1}${h.unit || ''}`, { kind: 'habit', taskId: h.id, timeLabel: hhmm });
         }
       }
     }
   }
+
+  // 內建喝水定時提醒（當動態島／設定中心開啟，且習慣頁未另設提醒時生效）
+  if (!waterHandledByHabit && SET.waterRemOn) {
+    const goalVal = Math.max(1, Number(SET.waterGoal) || 2000);
+    const curVal = getTodayWater();
+    if (curVal < goalVal) {
+      const every = Math.max(5, parseInt(SET.waterRemEvery, 10) || 60);
+      const stM = parseHmMin(SET.waterRemStart || '09:00', 540);
+      const enM = parseHmMin(SET.waterRemEnd || '22:00', 1320);
+      const slot = checkIntervalWindow(curMin, stM, enM, every);
+      if (slot >= 0) {
+        const key = `${d}|water_set|int|${every}|${stM}|${slot}`;
+        if (!sent[key]) {
+          sent[key] = nowMs;
+          dirty = true;
+          const unitStr = SET.waterUnit || 'ml';
+          sysNotify(
+            '喝水定時提醒',
+            `每 ${every} 分鐘提醒・目前 ${curVal}/${goalVal} ${unitStr}`,
+            { kind: 'habit', taskId: 'water', timeLabel: hhmm }
+          );
+        }
+      }
+    }
+  }
+
   if (dirty) {
     for (const k of Object.keys(sent)) {
       if (!k.startsWith(d + '|')) delete sent[k];
@@ -1861,7 +2157,7 @@ function checkHabitReminders() {
 
 /* ---------- 系統列 & 全域快捷鍵與 Windows 通知事件 ---------- */
 listen('island-notify', ev => pushIslandNotif(ev.payload));
-listen('island-notify-clear', () => { islandNotifs = []; islandSnzOpenId = ''; dismissWinToast(); render(); fitBounds(true); });
+listen('island-notify-clear', () => { stopPomoAlarmSound(); jset('fi_pomo_alarm', null); islandNotifs = []; islandSnzOpenId = ''; dismissWinToast(); render(); fitBounds(true); });
 listen('win-notif-sync', ev => {
   if (ev.payload) {
     winNotif = ev.payload;
@@ -1912,16 +2208,46 @@ listen('mode-changed', () => {
 });
 window.addEventListener('storage', ev => {
   if (!ev.key) return;
-  if (ev.key === 'fi_set') { Object.assign(SET, jget('fi_set', {})); applyLook(); }
-  else if (ev.key === 'fi_pomo') Object.assign(P, jget('fi_pomo', {}));
-  else if (ev.key === 'fi_pomo_logs') pomoLogs = jget('fi_pomo_logs', []);
-  else if (ev.key === 'fi_todos') localTodos = jget('fi_todos', []);
-  else if (ev.key === 'fi_dash_v2') applyLook();
-  else if (ev.key !== 'fi_water_logs') return;
+  if (ev.key === 'fi_set') {
+    Object.assign(SET, jget('fi_set', {}));
+    lastHabitRemCheck = 0;
+    applyLook();
+  } else if (ev.key === 'fi_pomo') {
+    Object.assign(P, jget('fi_pomo', {}));
+  } else if (ev.key === 'fi_pomo_logs') {
+    pomoLogs = jget('fi_pomo_logs', []);
+  } else if (ev.key === 'fi_pomo_alarm') {
+    const alarm = jget('fi_pomo_alarm', null);
+    if (!alarm) {
+      stopPomoAlarmSound();
+      islandNotifs = islandNotifs.filter(x => x.kind !== 'pomo_alarm');
+      islandSnzOpenId = '';
+      fitBounds(true);
+    } else if (alarm.test && !isPomoAlarmRinging()) {
+      startPomoAlarmSound();
+      pushIslandNotif({
+        id: alarm.id || uid(),
+        title: alarm.title || '番茄鐘鬧鈴測試',
+        body: alarm.body || '點擊「停止鬧鈴」即可靜音',
+        time_label: formatNotifyTime(),
+        kind: 'pomo_alarm',
+        task_id: null,
+        list_id: null
+      });
+    }
+  } else if (ev.key === 'fi_todos') {
+    localTodos = jget('fi_todos', []);
+  } else if (ev.key === 'fi_dash_v2') {
+    lastHabitRemCheck = 0;
+    applyLook();
+  } else if (ev.key !== 'fi_water_logs') {
+    return;
+  }
   render();
 });
 
 /* ---------- 啟動迴圈 ---------- */
+syncWaterGoalToDash(false);
 applyLook();
 render();
 setTimeout(() => fitBounds(true), 120);
@@ -1930,7 +2256,7 @@ setTimeout(() => refreshWinNotifs(false), 1800);
 setTimeout(() => checkUpdate(false), 8000);
 
 setInterval(() => {
-  if (P.running && pLeft() <= 0) pFinish(true);
+  if (P.running && !isCountup() && pLeft() <= 0) pFinish(true);
   if (lastDone && Date.now() >= lastDone.until) lastDone = null;
   checkEventReminders();
   checkTaskReminders();
