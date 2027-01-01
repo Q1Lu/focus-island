@@ -733,9 +733,12 @@ function flash(text, ms = 4000) {
 
 function applyLook() {
   const r = document.documentElement;
+  const db = jget('fi_dash_v2', {});
+  const acc = ISLAND_ACCENTS[db.accent] ? db.accent : 'blue';
+  r.dataset.accent = acc;
   r.style.setProperty('--isz', ({ '100': 1, '115': 1.15, '130': 1.3 }[SET.size] || 1));
   r.style.setProperty('--ga', (Math.min(100, Math.max(60, SET.tint)) / 100).toFixed(2));
-  r.style.setProperty('--is-accent', getDashAccentHex());
+  r.style.setProperty('--is-accent', ISLAND_ACCENTS[acc]);
   r.classList.toggle('is-float', SET.style === 'floating');
   r.classList.toggle('is-glass', !!SET.glass);
   r.classList.toggle('is-setting', isSetting);
@@ -1377,7 +1380,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.6.5</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.6.6</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
