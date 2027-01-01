@@ -990,7 +990,7 @@ function pgWater() {
         <div class="is-dim is-s">今日喝水進度・${esc(remBadge)}</div>
         <div class="wt-big">${cur}<span class="wt-unit">/${goal} ${esc(unit)}</span></div>
         <div class="is-s is-dim" style="margin-top:4px">${rem > 0 ? `還差 ${rem} ${esc(unit)}（${pct}%）` : '今日喝水目標已達成！'}</div>
-        <div class="is-bar" style="margin-top:6px"><i style="width:${pct}%;background:#60a5fa"></i></div>
+        <div class="is-bar" style="margin-top:6px"><i style="width:${pct}%;background:var(--is-accent)"></i></div>
       </div>
     </div>
   `);
@@ -1377,7 +1377,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.6.4</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.6.5</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -1402,10 +1402,19 @@ function pickMonitor(cursor) {
   return monitors.find(m => m.is_primary) || monitors[0];
 }
 
-const ISLAND_ACCENTS = { indigo: '#7c6df7', orange: '#f97316', emerald: '#10b981', rose: '#f43f5e', amber: '#eab308' };
+const ISLAND_ACCENTS = {
+  blue: '#0a84ff',
+  silver: '#e4e6ec',
+  sky: '#38bdf8',
+  indigo: '#7c6df7',
+  emerald: '#10b981',
+  amber: '#e5a93c',
+  orange: '#f97316',
+  rose: '#f43f5e'
+};
 function getDashAccentHex() {
   const db = jget('fi_dash_v2', {});
-  return ISLAND_ACCENTS[db.accent] || '#7c6df7';
+  return ISLAND_ACCENTS[db.accent] || '#0a84ff';
 }
 function computeSnoozeMs(opt) {
   const now = new Date();

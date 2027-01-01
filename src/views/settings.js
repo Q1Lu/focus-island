@@ -8,11 +8,14 @@
   } = FI;
 
   const ACCENT_LABELS = {
-    indigo: '靛藍 Indigo',
+    blue: '蘋果藍 Blue',
+    silver: '純銀白 Silver',
+    sky: '冰川藍 Sky',
+    indigo: '霧感靛 Indigo',
+    emerald: '沉靜綠 Emerald',
+    amber: '暖琥珀 Amber',
     orange: '暖橘 Orange',
-    emerald: '翡翠綠 Emerald',
-    rose: '玫瑰紅 Rose',
-    amber: '琥珀黃 Amber'
+    rose: '煙燻粉 Rose'
   };
 
   const NAV_GROUPS = [
@@ -362,12 +365,12 @@
         <section class="card set-card">
           <div class="card-head set-card-head">
             <h2>${ic('settings', 'ic-sm')}<span>關於 Focus Island</span></h2>
-            <span class="set-ver-badge num">v0.6.4</span>
+            <span class="set-ver-badge num">v0.6.5</span>
           </div>
           <div class="set-list">
             <div class="set-row">
               <div class="set-info">
-                <div class="set-title">Focus Island v0.6.4</div>
+                <div class="set-title">Focus Island v0.6.5</div>
                 <div class="set-desc">自動從 GitHub Releases 檢查並安裝新版</div>
               </div>
               <div class="set-ctrl">

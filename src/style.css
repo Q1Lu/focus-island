@@ -6,8 +6,8 @@
   color-scheme: dark;
   --isz: 1;
   --isd: .22s;
-  --ga: .92;
-  --notch-bg: #000000;
+  --ga: .88;
+  --notch-bg: #14161b;
   --is-accent: var(--accent);
   --nt-bg: var(--accent-soft);
   --red: var(--bad);

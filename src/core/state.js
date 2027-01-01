@@ -67,11 +67,12 @@
 
   const CUSTOM_PALETTE = ['#a78bfa', '#60a5fa', '#34d399', '#fb923c', '#f472b6', '#facc15', '#38bdf8'];
   const ACCENTS = [
+    ['blue', '#0a84ff'],
+    ['silver', '#e4e6ec'],
+    ['sky', '#38bdf8'],
     ['indigo', '#7c6df7'],
-    ['orange', '#f97316'],
     ['emerald', '#10b981'],
-    ['rose', '#f43f5e'],
-    ['amber', '#eab308']
+    ['amber', '#e5a93c']
   ];
   const NAV_ITEMS = [
     ['today', 'today', '總覽今天'],

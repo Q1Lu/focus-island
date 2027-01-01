@@ -18,35 +18,39 @@
 .nap-row-mid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr) minmax(0, 1fr); gap: 12px; }
 .nap-row-bot { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr) minmax(0, 0.85fr); gap: 12px; }
 
-/* ---------- Unified Bento Card Surface ---------- */
+/* ---------- Unified Liquid Glass Bento Card Surface ---------- */
 .nap-card {
-  background: var(--panel);
+  background: var(--glass-card-bg);
   border: 1px solid var(--line);
+  border-top-color: var(--glass-top);
   border-radius: var(--r-lg);
   padding: 16px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--glass-inset), var(--shadow-sm);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   display: flex;
   flex-direction: column;
   gap: 10px;
   transition: border-color var(--dur-mid) var(--ease), box-shadow var(--dur-mid) var(--ease);
 }
 .nap-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--line-strong));
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line-strong));
+  border-top-color: var(--glass-top);
 }
 [data-theme="light"] .nap-card:hover {
   border-color: color-mix(in srgb, var(--accent) 32%, var(--line-strong));
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+  box-shadow: var(--glass-inset), 0 6px 18px rgba(15, 23, 42, 0.08);
 }
 
 .nap-card-hero {
   background:
     radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 64%),
-    var(--panel);
+    var(--glass-card-bg);
 }
 [data-theme="light"] .nap-card-hero {
   background:
     radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 64%),
-    var(--panel);
+    var(--glass-card-bg);
 }
 .nap-card-center {
   align-items: center;
@@ -58,12 +62,12 @@
   justify-content: space-between;
   background:
     radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 68%),
-    var(--panel);
+    var(--glass-card-bg);
 }
 [data-theme="light"] .nap-card-focus {
   background:
     radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 68%),
-    var(--panel);
+    var(--glass-card-bg);
 }
 
 .nap-card input::placeholder,
@@ -324,7 +328,7 @@
 .water-cup i {
   position: absolute;
   inset: auto 0 0 0;
-  background: linear-gradient(180deg, var(--info), color-mix(in srgb, var(--info) 74%, #1d4ed8));
+  background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 68%, var(--bg)));
   transition: height .35s var(--ease);
 }
 

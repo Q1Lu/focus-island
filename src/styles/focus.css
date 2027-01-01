@@ -416,8 +416,8 @@
   flex: none;
 }
 
-.pomo-src-cal { --c: var(--info); }
-.pomo-src-task { --c: var(--good); }
+.pomo-src-cal { --c: var(--accent); }
+.pomo-src-task { --c: var(--ink); }
 .pomo-src-free { --c: var(--dim); }
 
 .pomo-empty {

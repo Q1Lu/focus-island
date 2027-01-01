@@ -3,7 +3,9 @@
 
 html, body { height: 100%; margin: 0; }
 body {
-  background: var(--bg);
+  background:
+    radial-gradient(760px 380px at 52% -14%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 72%),
+    var(--bg);
   color: var(--ink);
   font: 14px/1.5 var(--font-sans);
   overflow: hidden;
@@ -102,7 +104,9 @@ code {
 .app-shell.sb-mini .sb-foot { width: 100%; align-items: center; }
 
 .sidebar {
-  background: var(--bg-elev);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border-right: 1px solid var(--line);
   padding: 16px 12px 14px;
   display: flex;
@@ -116,8 +120,8 @@ code {
   width: 28px;
   height: 28px;
   border-radius: var(--r-sm);
-  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 45%, #34d399));
-  box-shadow: 0 4px 14px var(--accent-soft);
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #ffffff));
+  box-shadow: var(--glass-inset), 0 4px 14px var(--accent-soft);
   flex: none;
 }
 .sb-logo strong { display: block; font-size: 15px; font-weight: 800; letter-spacing: -0.02em; }
@@ -276,11 +280,14 @@ code {
 .page-head p { color: var(--dim); margin-top: 4px; font-size: 13px; }
 
 .card {
-  background: var(--panel);
+  background: var(--glass-card-bg);
   border: 1px solid var(--line);
+  border-top-color: var(--glass-top);
   border-radius: var(--r-lg);
   padding: 16px 18px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--glass-inset), var(--shadow-sm);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 .card.compact { padding: 12px 14px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
