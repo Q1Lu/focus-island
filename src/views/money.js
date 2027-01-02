@@ -268,10 +268,15 @@
 
     if (UI.moneyTab === 'sheet') {
       const q = (UI.moneyQuery || '').trim().toLowerCase();
+      const activeType = UI.moneyType || 'all';
+      if (activeType !== 'all' && !mTypes.some(mt => mt.id === activeType)) UI.moneyType = 'all';
+      const curType = UI.moneyType || 'all';
       const visibleRows = monthRows
         .filter(x => {
+          const rowType = x.type || 'expense';
+          if (curType !== 'all' && rowType !== curType) return false;
           const payStr = x.pay || defPay;
-          const mtLabel = findMoneyType(x.type || 'expense').label;
+          const mtLabel = findMoneyType(rowType).label;
           return (!UI.moneyCat || x.cat === UI.moneyCat) &&
             (!q || `${x.note} ${x.cat} ${payStr} ${mtLabel} ${x.memo || ''}`.toLowerCase().includes(q));
         })
@@ -279,10 +284,10 @@
         .sort((a, b) => b.date.localeCompare(a.date));
 
       const draftDate = sheetDraft.date || t;
-      const draftType = mTypes.some(mt => mt.id === sheetDraft.type) ? sheetDraft.type : defType;
+      const draftType = mTypes.some(mt => mt.id === sheetDraft.type) ? sheetDraft.type : (curType !== 'all' ? curType : defType);
       const draftCat = cats.includes(sheetDraft.cat) ? sheetDraft.cat : defCat;
       const draftPay = mPays.includes(sheetDraft.pay) ? sheetDraft.pay : defPay;
-      const hasFilter = !!(UI.moneyCat || q);
+      const hasFilter = !!(curType !== 'all' || UI.moneyCat || q);
 
       return `
         ${headHtml}
@@ -321,100 +326,112 @@
           </div>
         </div>
 
-        <div class="money-toolbar">
-          <input id="moneySearchIn" class="sheet-in money-search" value="${esc(UI.moneyQuery)}" placeholder="搜尋項目、分類、付款或備註…">
-          <select id="moneyCatFilter" class="money-cat-sel" aria-label="依分類篩選">
-            <option value="">全部分類（${monthRows.length} 筆）</option>
-            ${cats.map(c => `<option value="${esc(c)}" ${UI.moneyCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
-            <option value="__new__">＋ 自訂分類…</option>
-            <option value="__manage__">✎ 管理／刪除分類…</option>
-          </select>
-          ${hasFilter ? `<button type="button" class="btn-sec money-filter-reset" data-act="clearMoneyFilter">清除篩選</button>` : ''}
-          <span class="sp"></span>
-          <button type="button" class="btn-sec" data-act="exportMonthJson">匯出 ${esc(ym)}.json</button>
-          <button type="button" class="btn-pri" data-act="moneyTab" data-id="charts">前往圖表分析 →</button>
-        </div>
+        <form id="sheetAddForm" class="u-sheet-card sheet-wrap">
+          <div class="u-sheet-bar money-toolbar">
+            <button type="button" class="u-pill${curType === 'all' ? ' on' : ''}" data-act="moneyType" data-id="all">全部 <span class="num">${monthRows.length}</span></button>
+            ${mTypes.map(mt => {
+              const cnt = monthRows.filter(x => (x.type || 'expense') === mt.id).length;
+              return `<button type="button" class="u-pill${curType === mt.id ? ' on' : ''}" data-act="moneyType" data-id="${esc(mt.id)}">${esc(mt.label)} <span class="num">${cnt}</span></button>`;
+            }).join('')}
 
-        <form id="sheetAddForm" class="sheet-wrap">
-          <table class="sheet-table">
-            <thead>
-              <tr>
-                <th class="col-date">日期</th>
-                <th class="col-type">類型</th>
-                <th class="col-note">項目名稱</th>
-                <th class="col-cat">分類</th>
-                <th class="col-pay">付款方式</th>
-                <th class="col-amt">金額</th>
-                <th class="col-memo">備註</th>
-                <th class="col-act"></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr class="sheet-add-row">
-                <td>${dateBoxHtml({ name: 'date', value: draftDate })}</td>
-                <td>
-                  <select class="sheet-in" name="type" data-sheetopt="type" data-prev="${esc(draftType)}">
-                    ${mTypes.map(mt => `<option value="${esc(mt.id)}" ${draftType === mt.id ? 'selected' : ''}>${esc(mt.label)}</option>`).join('')}
-                    <option value="__new__">＋ 自訂類型…</option>
-                    <option value="__manage__">✎ 管理／刪除類型…</option>
-                  </select>
-                </td>
-                <td><input class="sheet-in" name="note" value="${esc(sheetDraft.note)}" required placeholder="輸入項目後按 Enter…" autocomplete="off"></td>
-                <td>
-                  <select class="sheet-in" name="cat" data-sheetopt="cat" data-prev="${esc(draftCat)}">
-                    ${cats.map(c => `<option value="${esc(c)}" ${draftCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
-                    <option value="__new__">＋ 自訂分類…</option>
-                    <option value="__manage__">✎ 管理／刪除分類…</option>
-                  </select>
-                </td>
-                <td>
-                  <select class="sheet-in" name="pay" data-sheetopt="pay" data-prev="${esc(draftPay)}">
-                    ${mPays.map(p => `<option value="${esc(p)}" ${draftPay === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
-                    <option value="__new__">＋ 自訂付款方式…</option>
-                    <option value="__manage__">✎ 管理／刪除付款方式…</option>
-                  </select>
-                </td>
-                <td><input class="sheet-in sheet-amt-in num" name="amt" type="number" min="1" value="${esc(sheetDraft.amt)}" required placeholder="0"></td>
-                <td><input class="sheet-in" name="memo" value="${esc(sheetDraft.memo)}" placeholder="選填"></td>
-                <td><button type="submit" class="btn-pri sm sheet-submit-btn" title="新增記帳">＋</button></td>
-              </tr>
-              ${visibleRows.map(x => {
-                const mtObj = findMoneyType(x.type || 'expense');
-                const isInc = mtObj.id === 'income';
-                const rowCat = DB.budgets[x.cat] ? x.cat : defCat;
-                const col = DB.budgets[rowCat]?.color || '#94a3b8';
-                const rowPay = mPays.includes(x.pay) ? x.pay : defPay;
-                return `<tr>
-                  <td class="num xs dim sheet-date-cell">${esc(fmtSlashDate(x.date))}</td>
+            <span class="u-bar-sep" aria-hidden="true"></span>
+
+            <select id="moneyCatFilter" class="u-pill-sel${UI.moneyCat ? ' is-active' : ''}" aria-label="依分類篩選">
+              <option value="">全部分類 (${cats.length})</option>
+              ${cats.map(c => `<option value="${esc(c)}" ${UI.moneyCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+              <option value="__new__">＋ 自訂分類…</option>
+              <option value="__manage__">✎ 管理／刪除分類…</option>
+            </select>
+
+            <input id="moneySearchIn" class="u-bar-in money-search" value="${esc(UI.moneyQuery)}" placeholder="搜尋項目、分類、備註…">
+            ${hasFilter ? `<button type="button" class="u-pill" data-act="clearMoneyFilter">清除篩選</button>` : ''}
+
+            <span class="sp"></span>
+            <button type="button" class="u-pill" data-act="exportMonthJson">匯出 ${esc(ym)}.json</button>
+            <button type="button" class="u-pill on" data-act="moneyTab" data-id="charts">圖表分析 →</button>
+          </div>
+
+          <div class="u-sheet-scroll">
+            <table class="sheet-table">
+              <thead>
+                <tr>
+                  <th class="col-date">日期</th>
+                  <th class="col-type">類型</th>
+                  <th class="col-note">項目名稱</th>
+                  <th class="col-cat">分類</th>
+                  <th class="col-pay">付款方式</th>
+                  <th class="col-amt">金額</th>
+                  <th class="col-memo">備註</th>
+                  <th class="col-act"></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${visibleRows.map(x => {
+                  const mtObj = findMoneyType(x.type || 'expense');
+                  const isInc = mtObj.id === 'income';
+                  const rowCat = DB.budgets[x.cat] ? x.cat : defCat;
+                  const rowPay = mPays.includes(x.pay) ? x.pay : defPay;
+                  return `<tr>
+                    <td class="num xs dim sheet-date-cell">${esc(fmtSlashDate(x.date))}</td>
+                    <td>
+                      <select class="sheet-pill-sel${isInc ? ' is-acc' : ''}" data-edittype="${esc(x.id)}">
+                        ${mTypes.map(mt => `<option value="${esc(mt.id)}" ${mtObj.id === mt.id ? 'selected' : ''}>${esc(mt.label)}</option>`).join('')}
+                        <option value="__new__">＋ 自訂類型…</option>
+                        <option value="__manage__">✎ 管理／刪除類型…</option>
+                      </select>
+                    </td>
+                    <td class="sheet-note-cell">${esc(x.note)}</td>
+                    <td>
+                      <select class="sheet-pill-sel" data-editcat="${esc(x.id)}">
+                        ${cats.map(c => `<option value="${esc(c)}" ${rowCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                        <option value="__new__">＋ 自訂分類…</option>
+                        <option value="__manage__">✎ 管理／刪除分類…</option>
+                      </select>
+                    </td>
+                    <td>
+                      <select class="sheet-pill-sel is-dim" data-editpay="${esc(x.id)}">
+                        ${mPays.map(p => `<option value="${esc(p)}" ${rowPay === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+                        <option value="__new__">＋ 自訂付款方式…</option>
+                        <option value="__manage__">✎ 管理／刪除付款方式…</option>
+                      </select>
+                    </td>
+                    <td class="num sheet-amt-cell${isInc ? ' is-inc' : ''}">${isInc ? '+' : '-'}${moneyFmt(x.amt)}</td>
+                    <td class="xs dim ell sheet-memo-cell" title="${esc(x.memo || '')}">${esc(x.memo || '')}</td>
+                    <td class="sheet-act-cell"><button type="button" class="sheet-del-btn" data-act="delExp" data-id="${esc(x.id)}" title="刪除這筆紀錄">${ic('trash', 'ic-sm')}</button></td>
+                  </tr>`;
+                }).join('') || `<tr><td colspan="8" class="sheet-empty">${hasFilter ? '沒有符合篩選條件的記帳紀錄' : '這個月還沒有記帳資料，直接在下方列輸入即可開始！'}</td></tr>`}
+
+                <tr class="sheet-add-row">
+                  <td>${dateBoxHtml({ name: 'date', value: draftDate, ghost: true, placeholder: 'YYYY/MM/DD' })}</td>
                   <td>
-                    <select class="sheet-in sm sheet-type-sel" style="--c:${esc(mtObj.color || '#94a3b8')}" data-edittype="${esc(x.id)}">
-                      ${mTypes.map(mt => `<option value="${esc(mt.id)}" ${mtObj.id === mt.id ? 'selected' : ''}>${esc(mt.label)}</option>`).join('')}
+                    <select class="sheet-pill-sel${draftType === 'income' ? ' is-acc' : ''}" name="type" data-sheetopt="type" data-prev="${esc(draftType)}">
+                      ${mTypes.map(mt => `<option value="${esc(mt.id)}" ${draftType === mt.id ? 'selected' : ''}>${esc(mt.label)}</option>`).join('')}
                       <option value="__new__">＋ 自訂類型…</option>
                       <option value="__manage__">✎ 管理／刪除類型…</option>
                     </select>
                   </td>
-                  <td class="sheet-note-cell">${esc(x.note)}</td>
+                  <td><input class="sheet-cell-in" name="note" value="${esc(sheetDraft.note)}" required placeholder="＋ 直接輸入項目名稱（Enter 新增）" autocomplete="off"></td>
                   <td>
-                    <select class="sheet-in sm" data-editcat="${esc(x.id)}">
-                      ${cats.map(c => `<option value="${esc(c)}" ${rowCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                    <select class="sheet-pill-sel" name="cat" data-sheetopt="cat" data-prev="${esc(draftCat)}">
+                      ${cats.map(c => `<option value="${esc(c)}" ${draftCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
                       <option value="__new__">＋ 自訂分類…</option>
                       <option value="__manage__">✎ 管理／刪除分類…</option>
                     </select>
                   </td>
                   <td>
-                    <select class="sheet-in sm" data-editpay="${esc(x.id)}">
-                      ${mPays.map(p => `<option value="${esc(p)}" ${rowPay === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+                    <select class="sheet-pill-sel is-dim" name="pay" data-sheetopt="pay" data-prev="${esc(draftPay)}">
+                      ${mPays.map(p => `<option value="${esc(p)}" ${draftPay === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
                       <option value="__new__">＋ 自訂付款方式…</option>
                       <option value="__manage__">✎ 管理／刪除付款方式…</option>
                     </select>
                   </td>
-                  <td class="num sheet-amt-cell${isInc ? ' is-inc' : ''}"${isInc ? '' : ` style="--c:${esc(col)}"`}>${isInc ? '+' : '-'}${moneyFmt(x.amt)}</td>
-                  <td class="xs dim ell sheet-memo-cell" title="${esc(x.memo || '')}">${esc(x.memo || '')}</td>
-                  <td class="sheet-act-cell"><button type="button" class="sheet-del-btn" data-act="delExp" data-id="${esc(x.id)}" title="刪除這筆紀錄">${ic('trash', 'ic-sm')}</button></td>
-                </tr>`;
-              }).join('') || `<tr><td colspan="8" class="sheet-empty">${hasFilter ? '沒有符合篩選條件的記帳紀錄' : '這個月還沒有記帳資料，直接在上方第一列輸入即可開始！'}</td></tr>`}
-            </tbody>
-          </table>
+                  <td><input class="sheet-cell-in sheet-amt-in num" name="amt" type="number" min="1" value="${esc(sheetDraft.amt)}" required placeholder="金額"></td>
+                  <td><input class="sheet-cell-in" name="memo" value="${esc(sheetDraft.memo)}" placeholder="選填備註…"></td>
+                  <td class="sheet-act-cell"><button type="submit" class="nt-ic-btn sheet-add-btn" title="新增記帳">${ic('plus', 'ic-sm')}</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </form>
       `;
     }
@@ -779,6 +796,7 @@
         render();
       },
       moneyDay(id) { UI.moneyDay = id; render(); },
+      moneyType(id) { UI.moneyType = id || 'all'; render(); },
       moneyCat(id) { UI.moneyCat = id; render(); },
       moneyJumpCat(id) {
         UI.moneyCat = id;
@@ -786,6 +804,7 @@
         render();
       },
       clearMoneyFilter() {
+        UI.moneyType = 'all';
         UI.moneyCat = '';
         UI.moneyQuery = '';
         render();

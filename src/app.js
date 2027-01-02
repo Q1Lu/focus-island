@@ -949,13 +949,25 @@ function pgFocus() {
   const ds = todayStr(), logs = pomoLogs.filter(x => x.date === ds);
   const mins = logs.reduce((s, x) => s + (x.min || 0), 0);
   const openTks = activeTasks().filter(x => !x.done).slice(0, 20);
-  const todayEvs = G.events.filter(ev => ev.date === ds).slice(0, 15);
+  const dashDb = jget('fi_dash_v2', null);
+  const todayMs = new Date(ds + 'T00:00:00').getTime();
+  const cdItems = (Array.isArray(dashDb?.countdowns) ? dashDb.countdowns : []).map(c => {
+    const dtMs = new Date((c.date || ds) + 'T00:00:00').getTime();
+    const days = Math.round((dtMs - todayMs) / 864e5);
+    const lbl = days > 0 ? `剩 ${days} 天` : days === 0 ? '今天' : `已過 ${Math.abs(days)} 天`;
+    return { ...c, days, lbl };
+  }).sort((a, b) => {
+    const au = a.days >= 0 ? 0 : 1, bu = b.days >= 0 ? 0 : 1;
+    if (au !== bu) return au - bu;
+    return au === 0 ? a.days - b.days : b.days - a.days;
+  }).slice(0, 15);
   const curTargetVal = P.targetKey || (P.todoId ? `task:${P.todoId}` : '');
+  const curFocusLabel = P.todoTitle || taskTitle(P.todoId) || '';
   const targetSelHtml = `
-    <select id="pomoTargetSel" class="is-in" style="margin-top:0;margin-bottom:5px;padding:3px 6px;font-size:11px;background:rgba(255,255,255,.08)" title="指定正在專注的待辦或行程">
-      <option value="">自由專注（不指定工作）</option>
+    <select id="pomoTargetSel" class="is-in" style="margin-top:0;margin-bottom:5px;padding:3px 6px;font-size:11px;background:rgba(255,255,255,.08)" title="指定正在專注的待辦或倒數日">
+      <option value="">自由專注（不指定）</option>
       ${openTks.length ? `<optgroup label="待辦清單 (Tasks)">${openTks.map(t => `<option value="task:${esc(t.id)}" data-title="${esc(t.text)}" ${curTargetVal === 'task:' + t.id ? 'selected' : ''}>${esc(t.text)}</option>`).join('')}</optgroup>` : ''}
-      ${todayEvs.length ? `<optgroup label="今日行程 (Calendar)">${todayEvs.map(ev => `<option value="cal:${esc(ev.id)}" data-title="${esc(ev.title)}" ${curTargetVal === 'cal:' + ev.id ? 'selected' : ''}>${ev.all_day ? '全天' : esc(ev.start)} ${esc(ev.title)}</option>`).join('')}</optgroup>` : ''}
+      ${cdItems.length ? `<optgroup label="倒數日 (Countdown)">${cdItems.map(c => `<option value="cd:${esc(c.id)}" data-title="${esc(c.title)}" ${curTargetVal === 'cd:' + c.id || (P.source === 'countdown' && P.todoTitle === c.title) ? 'selected' : ''}>${esc(c.title)}（${esc(c.lbl)}）</option>`).join('')}</optgroup>` : ''}
     </select>
   `;
   isH('isFcR', `
@@ -969,7 +981,7 @@ function pgFocus() {
       ${Object.keys(PLABEL).map(m => `<button data-is="pmode" data-id="${m}" class="${P.mode === m ? 'on' : ''}">${PLABEL[m].replace('休息', '休')}</button>`).join('')}
     </div>
     <div class="is-dots">${Array.from({ length: SET.every }, (_, i) => `<i class="${i < P.cycles % SET.every ? 'on' : ''}"></i>`).join('')}</div>
-    <div class="is-dim is-s is-ell">今天專注 ${mins} 分・${logs.length} 段${(focus || up) && taskTitle(P.todoId) ? `・${esc(taskTitle(P.todoId))}` : ''}</div>
+    <div class="is-dim is-s is-ell">今天專注 ${mins} 分・${logs.length} 段${(focus || up) && curFocusLabel ? `・${esc(curFocusLabel)}` : ''}</div>
   `);
 }
 
@@ -1380,7 +1392,7 @@ function renderSettings() {
       <div class="st-grp">
         <div class="st-col">
           <div style="display:flex;align-items:center;gap:10px">
-            <div class="grow">Focus Island <span class="is-dim">v0.6.7</span></div>
+            <div class="grow">Focus Island <span class="is-dim">v0.6.8</span></div>
             <button type="button" class="st-btn" id="updCheckBtn" ${UPD.busy ? 'disabled' : ''}>${UPD.busy ? '檢查中…' : '檢查更新'}</button>
             ${UPD.avail ? `<button type="button" class="st-btn" id="updInstallBtn" ${UPD.installing ? 'disabled' : ''}>${UPD.installing ? '下載更新中…' : `更新至 v${esc(UPD.avail.version)}`}</button>` : ''}
           </div>
@@ -1803,10 +1815,10 @@ $('island').addEventListener('change', e => {
       P.todoId = val.slice(5);
       P.todoTitle = opt?.dataset?.title || '';
       P.source = 'task';
-    } else if (val.startsWith('cal:')) {
+    } else if (val.startsWith('cd:')) {
       P.todoId = '';
       P.todoTitle = opt?.dataset?.title || '';
-      P.source = 'cal';
+      P.source = 'countdown';
     } else {
       P.todoId = '';
       P.todoTitle = '';

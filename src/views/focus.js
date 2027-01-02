@@ -2,17 +2,59 @@
 (() => {
   const FI = window.FI;
   const {
-    $, pad, todayStr, addDays, esc, ic, uid, jget,
-    P, store, savePomo, savePomoLogs, getAllTasks, getEventsForDate,
+    $, pad, todayStr, parseDate, addDays, esc, ic, uid, jget, fmtSlashDate,
+    DB, UI, P, store, savePomo, savePomoLogs, getAllTasks, getTaskTypeLists,
     isCountup, pModeDurMs, pLeftMs, pElapsedMs, pDisplayMs, fmtPomoClock, stopPomoAlarmFromDash,
     renderSidebarPomo, showToast, render
   } = FI;
 
+  function countdownDaysLeft(dateStr, today) {
+    const a = parseDate(today).getTime();
+    const b = parseDate(dateStr || today).getTime();
+    return Math.round((b - a) / 864e5);
+  }
+
+  function fmtDaysBadge(days) {
+    if (days > 0) return `剩 ${days} 天`;
+    if (days === 0) return '就是今天';
+    return `已過 ${Math.abs(days)} 天`;
+  }
+
   function renderFocus() {
     const t = todayStr();
-    const openTks = getAllTasks().filter(x => !x.done);
-    const todayEvs = getEventsForDate(t);
+    const lists = getTaskTypeLists();
+    const listMap = new Map(lists.map(l => [l.id, l.title]));
+    const openTks = getAllTasks().filter(x => !x.done).map(x => ({
+      ...x,
+      listTitle: x.listTitle || listMap.get(x.listId) || ''
+    }));
+    const cdItems = (DB.countdowns || []).map(c => {
+      const days = countdownDaysLeft(c.date, t);
+      return { ...c, days, daysLabel: fmtDaysBadge(days) };
+    }).sort((a, b) => {
+      const au = a.days >= 0 ? 0 : 1, bu = b.days >= 0 ? 0 : 1;
+      if (au !== bu) return au - bu;
+      return au === 0 ? a.days - b.days : b.days - a.days;
+    });
+
     const curTargetKey = P.targetKey || (P.todoId ? `task:${P.todoId}` : '');
+    const curSrc = P.source === 'countdown' ? 'countdown' : (P.source === 'task' || P.todoId ? 'task' : 'free');
+    const activeSrc = ['free', 'task', 'countdown'].includes(UI.pomoSrc) ? UI.pomoSrc : curSrc;
+
+    const curCd = curSrc === 'countdown'
+      ? cdItems.find(c => curTargetKey === `cd:${c.id}` || c.title === P.todoTitle)
+      : null;
+    const curBadgeText = curSrc === 'countdown' && P.todoTitle
+      ? `目前：倒數日 · ${P.todoTitle}`
+      : curSrc === 'task' && P.todoTitle
+        ? `目前：待辦 · ${P.todoTitle}`
+        : '目前：自由專注';
+    const curSubText = curSrc === 'countdown' && P.todoTitle
+      ? `正在為「${P.todoTitle}${curCd ? `（${curCd.daysLabel}）` : ''}」專注`
+      : curSrc === 'task' && P.todoTitle
+        ? `正在專注待辦「${P.todoTitle}」`
+        : '自由專注模式（不綁定特定項目）';
+
     const isSet = jget('fi_set', {});
     const focusMin = Math.max(1, Number(isSet.focusMin) || 25);
     const shortMin = Math.max(1, Number(isSet.shortMin) || 5);
@@ -61,12 +103,40 @@
     };
     const fmtShortDate = ds => `${+ds.slice(5, 7)}/${+ds.slice(8, 10)}`;
     const srcMeta = src => (
-      src === 'cal'
-        ? { cls: 'pomo-src-cal', label: '行程' }
+      src === 'countdown'
+        ? { cls: 'pomo-src-cd', label: '倒數日' }
         : src === 'task'
           ? { cls: 'pomo-src-task', label: '待辦' }
-          : { cls: 'pomo-src-free', label: '自由' }
+          : src === 'cal'
+            ? { cls: 'pomo-src-free', label: '舊行程' }
+            : { cls: 'pomo-src-free', label: '自由' }
     );
+
+    const pickListHtml = activeSrc === 'free'
+      ? `<div class="pomo-pick-empty">自由專注模式：不綁定特定待辦或倒數日，結束後紀錄將歸類為「自由」。</div>`
+      : activeSrc === 'task'
+        ? (openTks.length
+            ? openTks.slice(0, 12).map(x => {
+                const key = `task:${x.id}`;
+                const on = curTargetKey === key || (curSrc === 'task' && P.todoId === x.id);
+                const meta = [x.listTitle, x.due ? fmtSlashDate(x.due).slice(5) : '無期限'].filter(Boolean).join(' · ');
+                return `<button type="button" class="pomo-pick-row${on ? ' on' : ''}" data-act="pomoPick" data-id="${esc(key)}" data-src="task" data-tid="${esc(x.id)}" data-title="${esc(x.text)}">
+                  <span class="pomo-pick-title ell">${esc(x.text)}</span>
+                  <span class="pomo-pick-meta num">${esc(meta)}</span>
+                </button>`;
+              }).join('')
+            : `<div class="pomo-pick-empty">目前沒有進行中的待辦任務 <button type="button" class="btn-sec xs" data-go="tasks">前往新增</button></div>`)
+        : (cdItems.length
+            ? cdItems.slice(0, 12).map(c => {
+                const key = `cd:${c.id}`;
+                const on = curTargetKey === key || (curSrc === 'countdown' && P.todoTitle === c.title);
+                const meta = [c.cat, c.daysLabel].filter(Boolean).join(' · ');
+                return `<button type="button" class="pomo-pick-row${on ? ' on' : ''}" data-act="pomoPick" data-id="${esc(key)}" data-src="countdown" data-tid="" data-title="${esc(c.title)}">
+                  <span class="pomo-pick-title ell">${esc(c.title)}</span>
+                  <span class="pomo-pick-meta num">${esc(meta)}</span>
+                </button>`;
+              }).join('')
+            : `<div class="pomo-pick-empty">尚未建立倒數日目標 <button type="button" class="btn-sec xs" data-go="countdown">前往新增</button></div>`);
 
     return `
       <div class="page-head">
@@ -106,15 +176,20 @@
             </div>
             <div class="pomo-clock-lg num">${fmtPomoClock(dispMs, up)}</div>
             <div class="pomo-hero-prog"><i style="width:${pct}%"></i></div>
+            <div class="pomo-target-sub">${esc(curSubText)}</div>
           </div>
 
-          <div class="pomo-target-box">
-            <label class="pomo-target-label" for="dashPomoTarget">目前專注的工作（可選待辦或今日行程）</label>
-            <select id="dashPomoTarget" class="sheet-in pomo-target-sel">
-              <option value="">自由專注（不指定工作）</option>
-              ${openTks.length ? `<optgroup label="待辦清單 (Tasks)">${openTks.map(x => `<option value="task:${esc(x.id)}" data-title="${esc(x.text)}" ${curTargetKey === 'task:' + x.id ? 'selected' : ''}>${esc(x.text)}</option>`).join('')}</optgroup>` : ''}
-              ${todayEvs.length ? `<optgroup label="今日行程 (Calendar)">${todayEvs.map((ev, i) => `<option value="cal:${esc(ev.title + '|' + i)}" data-title="${esc(ev.title)}" ${curTargetKey === 'cal:' + ev.title + '|' + i || (P.source === 'cal' && P.todoTitle === ev.title) ? 'selected' : ''}>${esc(ev.start)} ${esc(ev.title)}</option>`).join('')}</optgroup>` : ''}
-            </select>
+          <div class="pomo-src-picker">
+            <div class="pomo-src-head">
+              <span class="pomo-target-label">選擇專注來源</span>
+              <span class="pomo-cur-badge ell">${esc(curBadgeText)}</span>
+            </div>
+            <div class="pomo-src-seg" role="tablist" aria-label="專注目標來源">
+              <button type="button" class="${activeSrc === 'free' ? 'on' : ''}" data-act="pomoSrc" data-id="free">自由專注</button>
+              <button type="button" class="${activeSrc === 'task' ? 'on' : ''}" data-act="pomoSrc" data-id="task">待辦清單 <span class="num">(${openTks.length})</span></button>
+              <button type="button" class="${activeSrc === 'countdown' ? 'on' : ''}" data-act="pomoSrc" data-id="countdown">倒數日 <span class="num">(${cdItems.length})</span></button>
+            </div>
+            <div class="pomo-pick-list">${pickListHtml}</div>
           </div>
 
           <div class="pomo-actions">
@@ -164,7 +239,7 @@
       <div class="grid g-2 pomo-bottom-grid">
         <section class="card pomo-panel">
           <div class="card-head">
-            <h2>各工作／行程累計專注時間</h2>
+            <h2>各待辦／倒數日累計專注時間</h2>
             ${workRank.length ? `<span class="xs dim num">前 ${workRank.length} 項</span>` : ''}
           </div>
           <div class="pomo-rank-list">
@@ -275,6 +350,45 @@
         showToast(`已記錄 ${loggedMin} 分鐘${up ? '正向' : ''}專注${P.todoTitle ? `（${P.todoTitle}）` : ''}`);
         render();
       },
+      pomoSrc(id) {
+        UI.pomoSrc = ['free', 'task', 'countdown'].includes(id) ? id : 'free';
+        if (UI.pomoSrc === 'free') {
+          P.targetKey = '';
+          P.todoId = '';
+          P.todoTitle = '';
+          P.source = 'free';
+          savePomo();
+          renderSidebarPomo();
+          showToast('已切換為自由專注');
+        }
+        render();
+      },
+      pomoPick(id, el) {
+        const src = el?.dataset?.src || 'free';
+        const title = el?.dataset?.title || '';
+        const tid = el?.dataset?.tid || '';
+        P.targetKey = id || '';
+        if (src === 'task') {
+          P.todoId = tid;
+          P.todoTitle = title;
+          P.source = 'task';
+          UI.pomoSrc = 'task';
+        } else if (src === 'countdown') {
+          P.todoId = '';
+          P.todoTitle = title;
+          P.source = 'countdown';
+          UI.pomoSrc = 'countdown';
+        } else {
+          P.todoId = '';
+          P.todoTitle = '';
+          P.source = 'free';
+          UI.pomoSrc = 'free';
+        }
+        savePomo();
+        renderSidebarPomo();
+        showToast(title ? `已指定專注目標：${title}` : '已切換為自由專注');
+        render();
+      },
       delPomoLog(id) {
         store.pomoLogs = store.pomoLogs.filter(x => x.id !== id);
         savePomoLogs();
@@ -291,32 +405,6 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         showToast('已匯出 pomodoro_logs.json');
       }
-    },
-    onChange(e) {
-      if (e.target.id === 'dashPomoTarget') {
-        const val = e.target.value;
-        const opt = e.target.selectedOptions?.[0];
-        const title = opt?.dataset?.title || '';
-        P.targetKey = val;
-        if (val.startsWith('task:')) {
-          P.todoId = val.slice(5);
-          P.todoTitle = title;
-          P.source = 'task';
-        } else if (val.startsWith('cal:')) {
-          P.todoId = '';
-          P.todoTitle = title;
-          P.source = 'cal';
-        } else {
-          P.todoId = '';
-          P.todoTitle = '';
-          P.source = 'free';
-        }
-        savePomo();
-        renderSidebarPomo();
-        showToast(title ? `已指定專注項目：${title}` : '已切換為自由專注');
-        return true;
-      }
-      return false;
     },
     onTick() {
       const up = isCountup();

@@ -257,57 +257,59 @@
       <div class="tk-page">
         <div class="page-head">
           <div>
-            <h1>待辦任務</h1>
+            <h1>待辦清單</h1>
             <p>${lateAll.length ? `已逾期 ${lateAll.length} 項、` : ''}今日到期 ${todayAll.length} 項・共 ${openAll.length} 項進行中${G.connected ? '（已同步 Google Tasks 清單）' : ''}</p>
           </div>
           <div class="row">
-            <button type="button" class="btn-sec" data-act="manageTaskOpts">${ic('sliders', 'ic-sm')}管理類型</button>
+            <button type="button" class="btn-sec" data-act="manageTaskOpts">✎ 管理類型</button>
             <button type="button" class="btn-sec" data-act="modal" data-id="tasklist">${ic('plus', 'ic-sm')}新增類型</button>
             <button type="button" class="btn-pri" data-act="modal" data-id="task">${ic('plus', 'ic-sm')}新增任務</button>
           </div>
         </div>
 
-        <div class="tk-top-bar">
-          <div class="tk-view-seg" role="tablist" aria-label="檢視模式">
-            <button type="button" class="${UI.taskView === 'table' ? 'on' : ''}" data-act="taskView" data-id="table">表格</button>
-            <button type="button" class="${UI.taskView === 'list' ? 'on' : ''}" data-act="taskView" data-id="list">清單</button>
+        <div class="u-sheet-card">
+          <div class="u-sheet-bar tk-top-bar">
+            <div class="tk-view-seg" role="tablist" aria-label="檢視模式">
+              <button type="button" class="${UI.taskView === 'table' ? 'on' : ''}" data-act="taskView" data-id="table">表格</button>
+              <button type="button" class="${UI.taskView === 'list' ? 'on' : ''}" data-act="taskView" data-id="list">清單</button>
+            </div>
+
+            <span class="u-bar-sep" aria-hidden="true"></span>
+
+            <div class="tk-pill-bar">
+              <button type="button" class="u-pill${!UI.taskLateOnly && UI.taskTime === 'all' ? ' on' : ''}" data-act="taskTime" data-id="all">全部 <span class="num">${cntAll}</span></button>
+              <button type="button" class="u-pill${!UI.taskLateOnly && UI.taskTime === 'today' ? ' on' : ''}" data-act="taskTime" data-id="today">今天 <span class="num">${cntToday}</span></button>
+              <button type="button" class="u-pill${!UI.taskLateOnly && UI.taskTime === 'week7' ? ' on' : ''}" data-act="taskTime" data-id="week7">未來 7 天 <span class="num">${cntWeek7}</span></button>
+              <button type="button" class="u-pill${!UI.taskLateOnly && UI.taskTime === 'done' ? ' on' : ''}" data-act="taskTime" data-id="done">已完成 <span class="num">${cntDone}</span></button>
+            </div>
+
+            <span class="u-bar-sep" aria-hidden="true"></span>
+
+            <select class="u-pill-sel${UI.taskList !== 'all' ? ' is-active' : ''}" data-tkfilter="list" title="篩選任務類型（Google Tasks 清單）">
+              <option value="all" ${UI.taskList === 'all' ? 'selected' : ''}>全部類型 (${lists.length})</option>
+              ${lists.map(l => `<option value="${esc(l.id)}" ${UI.taskList === l.id ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}
+              <option value="__new__">＋ 自訂類型…</option>
+            </select>
+
+            <select class="u-pill-sel${UI.taskPrio !== 'all' ? ' is-active' : ''}" data-tkfilter="prio" title="篩選優先順序">
+              <option value="all" ${UI.taskPrio === 'all' ? 'selected' : ''}>全部優先</option>
+              <option value="high" ${UI.taskPrio === 'high' ? 'selected' : ''}>優先：高</option>
+              <option value="med" ${UI.taskPrio === 'med' ? 'selected' : ''}>優先：中</option>
+              <option value="low" ${UI.taskPrio === 'low' ? 'selected' : ''}>優先：低</option>
+            </select>
+
+            <select class="u-pill-sel" data-tkfilter="sort" title="排序方式">
+              <option value="due" ${UI.taskSort === 'due' ? 'selected' : ''}>依到期日</option>
+              <option value="status" ${UI.taskSort === 'status' ? 'selected' : ''}>依狀態</option>
+              <option value="prio" ${UI.taskSort === 'prio' ? 'selected' : ''}>依優先順序</option>
+              <option value="title" ${UI.taskSort === 'title' ? 'selected' : ''}>依名稱</option>
+            </select>
+
+            <button type="button" class="u-pill tk-late-btn${UI.taskLateOnly ? ' on' : ''}${cntLate ? ' has-late' : ''}" data-act="taskLate">${cntLate ? '<span class="tk-late-dot" aria-hidden="true"></span>' : ''}僅看逾期${cntLate ? ` <span class="num">(${cntLate})</span>` : ''}</button>
           </div>
 
-          <span class="tk-bar-sep" aria-hidden="true"></span>
-
-          <div class="tk-pill-bar">
-            <button type="button" class="tk-pill-chip${!UI.taskLateOnly && UI.taskTime === 'all' ? ' on' : ''}" data-act="taskTime" data-id="all">全部 <span class="num">${cntAll}</span></button>
-            <button type="button" class="tk-pill-chip${!UI.taskLateOnly && UI.taskTime === 'today' ? ' on' : ''}" data-act="taskTime" data-id="today">今天 <span class="num">${cntToday}</span></button>
-            <button type="button" class="tk-pill-chip${!UI.taskLateOnly && UI.taskTime === 'week7' ? ' on' : ''}" data-act="taskTime" data-id="week7">未來 7 天 <span class="num">${cntWeek7}</span></button>
-            <button type="button" class="tk-pill-chip${!UI.taskLateOnly && UI.taskTime === 'done' ? ' on' : ''}" data-act="taskTime" data-id="done">已完成 <span class="num">${cntDone}</span></button>
-          </div>
-
-          <span class="tk-bar-sep" aria-hidden="true"></span>
-
-          <select class="tk-pill-sel${UI.taskList !== 'all' ? ' is-active' : ''}" data-tkfilter="list" title="篩選任務類型（Google Tasks 清單）">
-            <option value="all" ${UI.taskList === 'all' ? 'selected' : ''}>全部類型 (${lists.length})</option>
-            ${lists.map(l => `<option value="${esc(l.id)}" ${UI.taskList === l.id ? 'selected' : ''}>${esc(l.title)}</option>`).join('')}
-            <option value="__new__">＋ 自訂類型…</option>
-          </select>
-
-          <select class="tk-pill-sel${UI.taskPrio !== 'all' ? ' is-active' : ''}" data-tkfilter="prio" title="篩選優先順序">
-            <option value="all" ${UI.taskPrio === 'all' ? 'selected' : ''}>全部優先</option>
-            <option value="high" ${UI.taskPrio === 'high' ? 'selected' : ''}>優先：高</option>
-            <option value="med" ${UI.taskPrio === 'med' ? 'selected' : ''}>優先：中</option>
-            <option value="low" ${UI.taskPrio === 'low' ? 'selected' : ''}>優先：低</option>
-          </select>
-
-          <select class="tk-pill-sel" data-tkfilter="sort" title="排序方式">
-            <option value="due" ${UI.taskSort === 'due' ? 'selected' : ''}>依到期日</option>
-            <option value="status" ${UI.taskSort === 'status' ? 'selected' : ''}>依狀態</option>
-            <option value="prio" ${UI.taskSort === 'prio' ? 'selected' : ''}>依優先順序</option>
-            <option value="title" ${UI.taskSort === 'title' ? 'selected' : ''}>依名稱</option>
-          </select>
-
-          <button type="button" class="tk-late-btn${UI.taskLateOnly ? ' on' : ''}${cntLate ? ' has-late' : ''}" data-act="taskLate">${cntLate ? '<span class="tk-late-dot" aria-hidden="true"></span>' : ''}僅看逾期${cntLate ? ` <span class="num">(${cntLate})</span>` : ''}</button>
+          ${UI.taskView === 'list' ? listHtml : tableHtml}
         </div>
-
-        ${UI.taskView === 'list' ? listHtml : tableHtml}
       </div>
     `;
   }

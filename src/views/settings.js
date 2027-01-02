@@ -365,12 +365,12 @@
         <section class="card set-card">
           <div class="card-head set-card-head">
             <h2>${ic('settings', 'ic-sm')}<span>關於 Focus Island</span></h2>
-            <span class="set-ver-badge num">v0.6.7</span>
+            <span class="set-ver-badge num">v0.6.8</span>
           </div>
           <div class="set-list">
             <div class="set-row">
               <div class="set-info">
-                <div class="set-title">Focus Island v0.6.7</div>
+                <div class="set-title">Focus Island v0.6.8</div>
                 <div class="set-desc">自動從 GitHub Releases 檢查並安裝新版</div>
               </div>
               <div class="set-ctrl">

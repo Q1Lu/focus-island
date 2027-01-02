@@ -206,8 +206,10 @@
     moneyTab: 'sheet',
     moneyMonth: T0.slice(0, 7),
     moneyDay: T0,
+    moneyType: 'all',
     moneyCat: '',
     moneyQuery: '',
+    pomoSrc: '',
     setTab: 'dash',
     goalExtra: 1000
   };

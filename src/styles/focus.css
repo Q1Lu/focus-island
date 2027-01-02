@@ -209,34 +209,132 @@
   transition: width 0.35s var(--ease);
 }
 
-/* Task / Calendar Target Dropdown */
-.pomo-target-box {
+/* 3-Segment Target Picker (Free / Tasks / Countdown — No Calendar) */
+.pomo-target-sub {
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 2px;
+}
+.pomo-src-picker {
   width: 100%;
-  max-width: 400px;
+  max-width: 440px;
   text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pomo-src-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .pomo-target-label {
-  display: block;
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--dim);
-  margin-bottom: 6px;
 }
-.pomo-target-sel {
-  height: var(--h-md);
+.pomo-cur-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 240px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  color: color-mix(in srgb, var(--accent) 84%, var(--ink));
+  font-size: 11px;
+  font-weight: 700;
+}
+.pomo-src-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
   border-radius: var(--r-md);
-  padding: 0 30px 0 12px;
-  cursor: pointer;
-  appearance: none;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--dim) 50%),
-    linear-gradient(135deg, var(--dim) 50%, transparent 50%);
-  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
 }
-.pomo-target-sel:hover {
+.pomo-src-seg button {
+  height: 30px;
+  border-radius: calc(var(--r-md) - 3px);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dim);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.pomo-src-seg button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.pomo-src-seg button.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.pomo-src-seg button .num {
+  font-size: 11px;
+  opacity: 0.82;
+}
+.pomo-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 146px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.pomo-pick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel-2) 65%, transparent);
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.pomo-pick-row:hover {
+  background: var(--hover);
   border-color: var(--line-strong);
+}
+.pomo-pick-row.on {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+}
+.pomo-pick-title {
+  font-weight: 600;
+  min-width: 0;
+  flex: 1;
+}
+.pomo-pick-meta {
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+  flex: none;
+}
+.pomo-pick-row.on .pomo-pick-meta {
+  color: color-mix(in srgb, var(--accent) 82%, var(--ink));
+  font-weight: 600;
+}
+.pomo-pick-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px dashed var(--line-strong);
+  background: color-mix(in srgb, var(--panel-2) 45%, transparent);
+  font-size: 12px;
+  color: var(--dim);
 }
 
 /* Hero Action Controls */
@@ -416,7 +514,7 @@
   flex: none;
 }
 
-.pomo-src-cal { --c: var(--accent); }
+.pomo-src-cd { --c: var(--accent); }
 .pomo-src-task { --c: var(--ink); }
 .pomo-src-free { --c: var(--dim); }
 
